@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect width="64" height="64" rx="14" fill="#142B45"/>
+  <!-- Left Navy-Silver Tower & Cables -->
+  <path d="M21 15V39" stroke="#7EA4CC" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M21 17C16 25 10 29 5 31" stroke="#7EA4CC" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M21 17C25 24 29 27 33 27" stroke="#7EA4CC" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Right Gold Tower & Cables -->
+  <path d="M44 16V39" stroke="#D9AD55" stroke-width="3.2" stroke-linecap="round"/>
+  <path d="M44 18C40 24 37 27 33 27" stroke="#F3D58B" stroke-width="1.5" stroke-linecap="round"/>
+  <path d="M44 18C49 25 54 29 59 32" stroke="#D9AD55" stroke-width="1.5" stroke-linecap="round"/>
+  <!-- Dual-Tone Bridge Deck -->
+  <path d="M5 36C18 31 28 31 35 33" stroke="#7EA4CC" stroke-width="3.4" stroke-linecap="round"/>
+  <path d="M32 32.5C41 32 50 33 59 37" stroke="#D9AD55" stroke-width="3.2" stroke-linecap="round"/>
+  <!-- 4 Ascending Growth Bars -->
+  <rect x="24" y="42" width="3.5" height="5" rx="0.8" fill="#5D89B8"/>
+  <rect x="29" y="39" width="3.5" height="8" rx="0.8" fill="#6F9BC9"/>
+  <rect x="34" y="36" width="3.5" height="11" rx="0.8" fill="#8BB2DA"/>
+  <rect x="39" y="33" width="3.5" height="14" rx="0.8" fill="#A9CAEB"/>
+  <!-- Gold Upward Growth Arrow -->
+  <path d="M22 47C30 53 40 50 47 41" stroke="#D9AD55" stroke-width="2.6" stroke-linecap="round"/>
+  <path d="M43 40.5L48.5 38.5L48 44.5Z" fill="#F3D58B"/>
+</svg>
