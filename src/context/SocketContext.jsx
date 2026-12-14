@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { io } from 'socket.io-client';
 import { useAuth } from './AuthContext';
-import api from '../services/api';
+import api, { SOCKET_BASE } from '../services/api';
 
 const SocketContext = createContext(null);
 
@@ -31,7 +31,7 @@ export function SocketProvider({ children }) {
 
     fetchNotifications();
     const token = localStorage.getItem('fb_access_token');
-    const socket = io('/', {
+    const socket = io(SOCKET_BASE, {
       auth: { token },
       transports: ['websocket', 'polling'],
     });

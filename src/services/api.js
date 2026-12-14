@@ -1,6 +1,18 @@
 import axios from 'axios';
 
-const API_BASE = import.meta.env.VITE_API_URL || '/api/v1';
+const isLocalHost =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+const DEFAULT_API_BASE = isLocalHost
+  ? '/api/v1'
+  : 'https://apicrm.fundingbridge.co.in/api/v1';
+
+export const API_BASE = (import.meta.env.VITE_API_URL || DEFAULT_API_BASE).replace(/\/+$/, '');
+export const SOCKET_BASE = (
+  import.meta.env.VITE_SOCKET_URL ||
+  (API_BASE.startsWith('http') ? API_BASE.replace(/\/api\/v1$/, '') : '/')
+).replace(/\/+$/, '') || '/';
 
 const api = axios.create({
   baseURL: API_BASE,
