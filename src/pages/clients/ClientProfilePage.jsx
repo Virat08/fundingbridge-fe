@@ -4,6 +4,8 @@ import { ArrowLeft, Plus, Download, Send, FileUp } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
+import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
+import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { formatINR, formatISTDate, DOCUMENT_CATEGORIES } from '../../utils/formatters';
 
 export default function ClientProfilePage() {
@@ -16,7 +18,7 @@ export default function ClientProfilePage() {
   const [loading, setLoading] = useState(true);
 
   const [appOpen, setAppOpen] = useState(false);
-  const [appForm, setAppForm] = useState({ serviceId: '', schemeName: '', applicationTitle: '', fundingRequired: '' });
+  const [appForm, setAppForm] = useState({ serviceId: '', schemeName: '', schemes: [], applicationTitle: '', fundingRequired: '' });
   const [commSummary, setCommSummary] = useState('');
   const [commChannel, setCommChannel] = useState('Call');
   const [docFile, setDocFile] = useState(null);
@@ -133,8 +135,13 @@ export default function ClientProfilePage() {
           <div><div className="text-xs text-slate-400">Mobile</div><div className="font-semibold">{client.mobile}</div></div>
           <div><div className="text-xs text-slate-400">Email</div><div className="font-semibold">{client.email || '—'}</div></div>
           <div><div className="text-xs text-slate-400">Business Type</div><div className="font-semibold">{client.businessDetails?.businessType || '—'}</div></div>
-          <div><div className="text-xs text-slate-400">GSTIN</div><div className="font-semibold">{client.gstin || '—'}</div></div>
-          <div><div className="text-xs text-slate-400">Account Manager</div><div className="font-semibold">{client.assignedTo?.fullName}</div></div>
+          <div><div className="text-xs text-slate-400">Client Owner (Assigned To)</div><div className="font-semibold text-navy-900">{client.assignedTo?.fullName ? `${client.assignedTo.fullName} (${client.assignedTo.employeeId})` : '—'}</div></div>
+          <div><div className="text-xs text-slate-400">Deal Closed By</div><div className="font-semibold text-navy-900">{client.closedBy?.fullName ? `${client.closedBy.fullName} (${client.closedBy.employeeId})` : client.assignedTo?.fullName || '—'}</div></div>
+          <div className="md:col-span-3 rounded-lg border border-slate-200 bg-slate-50/70 p-3 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div><div className="text-[11px] font-semibold uppercase text-slate-400">Aadhaar Card No.</div><div className="font-mono font-bold text-navy-900 mt-0.5">{client.aadhaarNumber || client.businessDetails?.aadhaar || '—'}</div></div>
+            <div><div className="text-[11px] font-semibold uppercase text-slate-400">PAN Card No.</div><div className="font-mono font-bold text-navy-900 mt-0.5">{client.businessDetails?.pan || '—'}</div></div>
+            <div><div className="text-[11px] font-semibold uppercase text-slate-400">GSTIN</div><div className="font-mono font-bold text-navy-900 mt-0.5">{client.gstin || '—'}</div></div>
+          </div>
           <div className="md:col-span-3">
             <div className="text-xs text-slate-400 mb-1">Services Purchased</div>
             <div className="flex flex-wrap gap-2">
@@ -272,18 +279,24 @@ export default function ClientProfilePage() {
         <form onSubmit={handleCreateApp} className="space-y-3">
           <div>
             <label className="fb-label">Service *</label>
-            <select required value={appForm.serviceId} onChange={(e) => setAppForm({ ...appForm, serviceId: e.target.value })} className="fb-input">
-              <option value="">Select Service</option>
-              {services.map((s) => <option key={s._id} value={s._id}>{s.name}</option>)}
-            </select>
+            <SearchableServiceSelect
+              services={services}
+              value={appForm.serviceId}
+              onChange={(sid) => setAppForm({ ...appForm, serviceId: sid })}
+              placeholder="Search & select service..."
+            />
           </div>
           <div>
             <label className="fb-label">Application Title *</label>
             <input required value={appForm.applicationTitle} onChange={(e) => setAppForm({ ...appForm, applicationTitle: e.target.value })} className="fb-input" placeholder="e.g. MSME Term Loan + CGTMSE Facility" />
           </div>
           <div>
-            <label className="fb-label">Scheme Name</label>
-            <input value={appForm.schemeName} onChange={(e) => setAppForm({ ...appForm, schemeName: e.target.value })} className="fb-input" placeholder="CGTMSE / SIDBI / Startup India" />
+            <label className="fb-label">Schemes (Select Multiple)</label>
+            <MultiSchemeSelect
+              services={services}
+              value={appForm.schemes}
+              onChange={(arr) => setAppForm({ ...appForm, schemes: arr, schemeName: arr.join(', ') })}
+            />
           </div>
           <div>
             <label className="fb-label">Funding Required (INR)</label>

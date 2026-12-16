@@ -25,7 +25,8 @@ export default function ClientsPage() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
-  const [form, setForm] = useState({ clientName: '', contactPerson: '', mobile: '', email: '', gstin: '' });
+  const [employees, setEmployees] = useState([]);
+  const [form, setForm] = useState({ clientName: '', contactPerson: '', mobile: '', email: '', aadhaarNumber: '', pan: '', gstin: '', closedBy: '' });
   const [error, setError] = useState('');
 
   const load = useCallback(
@@ -48,6 +49,10 @@ export default function ClientsPage() {
     load(1);
   }, [load]);
 
+  useEffect(() => {
+    api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
+  }, []);
+
   const handleCreate = async (e) => {
     e.preventDefault();
     setError('');
@@ -68,7 +73,10 @@ export default function ClientsPage() {
         clientName: form.clientName,
         contactPerson: form.contactPerson,
         email: form.email,
+        aadhaarNumber: form.aadhaarNumber,
+        pan: form.pan,
         gstin: form.gstin,
+        ...(form.closedBy ? { closedBy: form.closedBy } : {}),
       });
       setEditTarget(null);
       load(pagination.page);
@@ -135,7 +143,10 @@ export default function ClientsPage() {
                 contactPerson: r.contactPerson,
                 mobile: r.mobile,
                 email: r.email || '',
+                aadhaarNumber: r.aadhaarNumber || r.businessDetails?.aadhaar || '',
+                pan: r.businessDetails?.pan || '',
                 gstin: r.gstin || '',
+                closedBy: r.closedBy?._id || r.closedBy || '',
               });
             }}
             className="rounded p-1.5 text-gold-700 hover:bg-gold-50"
@@ -240,7 +251,18 @@ export default function ClientsPage() {
           <div><label className="fb-label">Client Name *</label><input required value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} className="fb-input" /></div>
           <div><label className="fb-label">Contact Person *</label><input required value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} className="fb-input" /></div>
           <div><label className="fb-label">Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="fb-input" /></div>
-          <div><label className="fb-label">GSTIN</label><input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} className="fb-input" /></div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div><label className="fb-label">Aadhaar Card</label><input value={form.aadhaarNumber} onChange={(e) => setForm({ ...form, aadhaarNumber: e.target.value.replace(/[^\d\s-]/g, '').slice(0, 14) })} className="fb-input font-mono" placeholder="12-digit Aadhaar" /></div>
+            <div><label className="fb-label">PAN Card</label><input value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} className="fb-input font-mono uppercase" placeholder="ABCDE1234F" /></div>
+            <div><label className="fb-label">GSTIN</label><input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })} className="fb-input font-mono uppercase" /></div>
+          </div>
+          <div>
+            <label className="fb-label">Deal Closed By (Employee)</label>
+            <select value={form.closedBy} onChange={(e) => setForm({ ...form, closedBy: e.target.value })} className="fb-input">
+              <option value="">Same as Client Owner</option>
+              {employees.map((emp) => <option key={emp._id} value={emp._id}>{emp.fullName} ({emp.employeeId})</option>)}
+            </select>
+          </div>
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={() => setEditTarget(null)} className="fb-btn-secondary">Cancel</button>
             <button type="submit" className="fb-btn-primary">Update Client</button>

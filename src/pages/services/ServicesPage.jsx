@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Plus, Edit3, Eye, Upload, Download, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Plus, Edit3, Eye, Upload, Download, CheckCircle2, AlertCircle, Search, X } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
@@ -267,6 +267,40 @@ export default function ServicesPage() {
             </button>
           </div>
         )}
+      </div>
+
+      {/* Prominent Service Search Bar & Category Quick Filter */}
+      <div className="fb-card p-3 flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-[240px]">
+          <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search services by name, scheme, code, or category..."
+            className="fb-input pl-9 pr-8 py-2 text-xs"
+          />
+          {search && (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              title="Clear search"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <select
+          value={catFilter}
+          onChange={(e) => setCatFilter(e.target.value)}
+          className="fb-input w-full sm:w-64 py-2 text-xs"
+        >
+          <option value="">All Service Categories</option>
+          {CATEGORIES.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
+        </select>
       </div>
 
       <EnterpriseTableView

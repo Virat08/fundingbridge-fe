@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { AlertCircle, CheckCircle2, UserPlus } from 'lucide-react';
 import api from '../../services/api';
 import Modal from '../common/Modal';
@@ -10,20 +10,29 @@ const EMPTY_CLIENT = {
   alternateMobile: '',
   email: '',
   businessType: '',
+  aadhaarNumber: '',
   pan: '',
   gstin: '',
   addressLine1: '',
   city: '',
   state: '',
   pincode: '',
+  closedBy: '',
   notes: '',
 };
 
 export default function AddClientModal({ open, onClose, onClientSelected, showSaveAndCreate = true }) {
   const [form, setForm] = useState(EMPTY_CLIENT);
+  const [employees, setEmployees] = useState([]);
   const [duplicateInfo, setDuplicateInfo] = useState(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
+    }
+  }, [open]);
 
   const checkDuplicates = async (overrides = {}) => {
     const mobile = overrides.mobile ?? form.mobile;
@@ -173,6 +182,15 @@ export default function AddClientModal({ open, onClose, onClientSelected, showSa
             </select>
           </div>
           <div>
+            <label className="fb-label">Aadhaar Card Number</label>
+            <input
+              value={form.aadhaarNumber}
+              onChange={(e) => setForm({ ...form, aadhaarNumber: e.target.value.replace(/[^\d\s-]/g, '').slice(0, 14) })}
+              className="fb-input font-mono"
+              placeholder="12-digit Aadhaar No."
+            />
+          </div>
+          <div>
             <label className="fb-label">PAN Number</label>
             <input
               value={form.pan}
@@ -191,6 +209,21 @@ export default function AddClientModal({ open, onClose, onClientSelected, showSa
               className="fb-input font-mono uppercase"
               placeholder="09AAACF0000A1Z5"
             />
+          </div>
+          <div>
+            <label className="fb-label">Deal Closed By (Employee)</label>
+            <select
+              value={form.closedBy}
+              onChange={(e) => setForm({ ...form, closedBy: e.target.value })}
+              className="fb-input"
+            >
+              <option value="">Same as Client Owner (Self)</option>
+              {employees.map((emp) => (
+                <option key={emp._id} value={emp._id}>
+                  {emp.fullName} ({emp.employeeId})
+                </option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="fb-label">PIN Code</label>

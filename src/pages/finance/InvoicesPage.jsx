@@ -7,15 +7,18 @@ import StatusBadge from '../../components/common/StatusBadge';
 import BrandLogo from '../../components/common/BrandLogo';
 import Modal from '../../components/common/Modal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
+import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { formatINR, formatISTDate } from '../../utils/formatters';
 
 export default function InvoicesPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const canManage = hasPermission('invoices:manage');
 
   const [invoices, setInvoices] = useState([]);
   const [clients, setClients] = useState([]);
   const [services, setServices] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [bankDetails, setBankDetails] = useState({
     accountName: 'FUNDINGBRIDGE BUSINESS SOLUTIONS PRIVATE LIMITED',
     bankName: 'IDFC FIRST',
@@ -47,10 +50,19 @@ export default function InvoicesPage() {
   const [clientId, setClientId] = useState('');
   const [gstType, setGstType] = useState('CGST_SGST');
   const [serviceId, setServiceId] = useState('');
+  const [selectedSchemes, setSelectedSchemes] = useState([]);
   const [description, setDescription] = useState('');
   const [unitPrice, setUnitPrice] = useState('');
   const [gstPercent, setGstPercent] = useState(18);
   const [quantity, setQuantity] = useState(1);
+  const [initialPaymentReceived, setInitialPaymentReceived] = useState('');
+  const [paymentMode, setPaymentMode] = useState('Bank Transfer');
+  const [transactionReference, setTransactionReference] = useState('');
+  const [clientOwnerId, setClientOwnerId] = useState('');
+  const [closedById, setClosedById] = useState('');
+  const [clientPan, setClientPan] = useState('');
+  const [clientAadhaar, setClientAadhaar] = useState('');
+  const [clientGstin, setClientGstin] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -69,6 +81,7 @@ export default function InvoicesPage() {
   useEffect(() => {
     api.get('/clients', { params: { limit: 100 } }).then((r) => setClients(r.data.data.items || [])).catch(() => {});
     api.get('/services').then((r) => setServices(r.data.data || [])).catch(() => {});
+    api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
     api
       .get('/settings/public-config')
       .then((r) => {
@@ -80,6 +93,18 @@ export default function InvoicesPage() {
       })
       .catch(() => {});
   }, []);
+
+  const handleSelectClient = (cid) => {
+    setClientId(cid);
+    const c = clients.find((x) => x._id === cid);
+    if (c) {
+      setClientPan(c.businessDetails?.pan || '');
+      setClientAadhaar(c.aadhaarNumber || c.businessDetails?.aadhaar || '');
+      setClientGstin(c.gstin || '');
+      setClientOwnerId(c.assignedTo?._id || c.assignedTo || user?._id || '');
+      setClosedById(c.closedBy?._id || c.closedBy || c.assignedTo?._id || user?._id || '');
+    }
+  };
 
   const filtered = useMemo(() => {
     return invoices.filter((inv) => {
@@ -102,16 +127,39 @@ export default function InvoicesPage() {
   const subtotal = Number(quantity || 1) * Number(unitPrice || 0);
   const gstAmt = gstType === 'NONE' ? 0 : Math.round(subtotal * Number(gstPercent || 0)) / 100;
   const grandTotal = subtotal + gstAmt;
+  const initPayNum = Math.min(Math.max(Number(initialPaymentReceived || 0), 0), grandTotal);
+  const term2Outstanding = Math.max(0, Math.round((grandTotal - initPayNum) * 100) / 100);
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    const schemeStr = selectedSchemes.join(', ');
     await api.post('/invoices', {
       clientId,
       invoiceType,
       gstType,
-      items: [{ serviceId: serviceId || null, description, quantity: Number(quantity), unitPrice: Number(unitPrice), gstPercent: Number(gstPercent) }],
+      schemes: selectedSchemes,
+      schemeName: schemeStr,
+      initialPaymentReceived: initPayNum,
+      paymentMode: initPayNum > 0 ? paymentMode : undefined,
+      transactionReference: initPayNum > 0 ? transactionReference : undefined,
+      assignedTo: clientOwnerId || undefined,
+      closedBy: closedById || undefined,
+      clientPan,
+      clientAadhaar,
+      clientGstin,
+      items: [
+        {
+          serviceId: serviceId || null,
+          description: schemeStr && !description.includes(schemeStr) ? `${description} (${schemeStr})` : description,
+          quantity: Number(quantity),
+          unitPrice: Number(unitPrice),
+          gstPercent: Number(gstPercent),
+        },
+      ],
     });
     setOpen(false);
+    setInitialPaymentReceived('');
+    setSelectedSchemes([]);
     load();
   };
 
@@ -302,13 +350,38 @@ export default function InvoicesPage() {
                 </div>
               </div>
 
-              <div>
-                <div className="font-bold text-navy-900 uppercase mb-1">BILLING TO</div>
-                <div className="font-semibold text-navy-900">{viewInvoice.clientName}</div>
-                {viewInvoice.clientContactPerson && <div>Attn: {viewInvoice.clientContactPerson}</div>}
-                {viewInvoice.clientBillingAddress && <div>{viewInvoice.clientBillingAddress}</div>}
-                <div>{[viewInvoice.clientState, viewInvoice.clientPincode].filter(Boolean).join(' - ')}</div>
-                {viewInvoice.clientGstin && <div className="font-mono">GSTIN: {viewInvoice.clientGstin}</div>}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-slate-200 p-3.5 bg-slate-50/40">
+                <div className="space-y-0.5">
+                  <div className="font-bold text-navy-900 uppercase mb-1">BILLING TO & IDENTIFICATION</div>
+                  <div className="font-semibold text-navy-900">{viewInvoice.clientName}</div>
+                  {viewInvoice.clientContactPerson && <div>Attn: {viewInvoice.clientContactPerson}</div>}
+                  {viewInvoice.clientBillingAddress && <div>{viewInvoice.clientBillingAddress}</div>}
+                  <div>{[viewInvoice.clientState, viewInvoice.clientPincode].filter(Boolean).join(' - ')}</div>
+                  <div className="pt-1.5 mt-1.5 border-t border-slate-200 grid grid-cols-1 gap-0.5 text-[11px]">
+                    <div><span className="text-slate-500 font-semibold">Aadhaar No.:</span> <span className="font-mono font-bold">{viewInvoice.clientAadhaar || 'Not Provided'}</span></div>
+                    <div><span className="text-slate-500 font-semibold">PAN Card:</span> <span className="font-mono font-bold">{viewInvoice.clientPan || 'Not Provided'}</span></div>
+                    <div><span className="text-slate-500 font-semibold">GSTIN:</span> <span className="font-mono font-bold">{viewInvoice.clientGstin || 'Not Provided'}</span></div>
+                  </div>
+                </div>
+                <div className="space-y-1">
+                  <div className="font-bold text-navy-900 uppercase mb-1">EMPLOYEE OWNERSHIP & SCHEMES</div>
+                  <div><span className="text-slate-500 font-semibold">Client Owner:</span> <strong>{viewInvoice.clientOwnerName || viewInvoice.assignedTo?.fullName || '—'}</strong></div>
+                  <div><span className="text-slate-500 font-semibold">Closed By:</span> <strong>{viewInvoice.closedByName || viewInvoice.closedBy?.fullName || viewInvoice.clientOwnerName || '—'}</strong></div>
+                  {(viewInvoice.schemes?.length > 0 || viewInvoice.schemeName) && (
+                    <div><span className="text-slate-500 font-semibold">Schemes:</span> <strong>{viewInvoice.schemes?.length ? viewInvoice.schemes.join(', ') : viewInvoice.schemeName}</strong></div>
+                  )}
+                  {Array.isArray(viewInvoice.paymentTerms) && viewInvoice.paymentTerms.length > 0 && (
+                    <div className="pt-1.5 mt-1.5 border-t border-slate-200 space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase text-slate-500">Payment Schedule</div>
+                      {viewInvoice.paymentTerms.map((t, ti) => (
+                        <div key={ti} className="flex justify-between text-[11px]">
+                          <span>{t.termLabel || `Term ${ti + 1}`} ({t.status || 'Pending'})</span>
+                          <strong>{formatINR(t.amount)}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="overflow-x-auto rounded-lg border border-slate-200">
@@ -404,39 +477,81 @@ export default function InvoicesPage() {
         confirmLabel="Generate Tax Invoice"
       />
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Create Invoice">
+      <Modal open={open} onClose={() => setOpen(false)} title="Create Invoice" maxWidth="max-w-2xl">
         <form onSubmit={handleCreate} className="space-y-3">
-          <div>
-            <label className="fb-label">Invoice Type *</label>
-            <select value={invoiceType} onChange={(e) => setInvoiceType(e.target.value)} className="fb-input">
-              <option value="Proforma Invoice">Proforma Invoice</option>
-              <option value="Tax Invoice">Tax Invoice</option>
-              <option value="Credit Note">Credit Note</option>
-            </select>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="fb-label">Invoice Type *</label>
+              <select value={invoiceType} onChange={(e) => setInvoiceType(e.target.value)} className="fb-input">
+                <option value="Proforma Invoice">Proforma Invoice</option>
+                <option value="Tax Invoice">Tax Invoice</option>
+                <option value="Credit Note">Credit Note</option>
+              </select>
+            </div>
+            <div>
+              <label className="fb-label">Client *</label>
+              <select required value={clientId} onChange={(e) => handleSelectClient(e.target.value)} className="fb-input">
+                <option value="">Select Client</option>
+                {clients.map((c) => <option key={c._id} value={c._id}>{c.clientId} — {c.clientName}</option>)}
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="fb-label">Client *</label>
-            <select required value={clientId} onChange={(e) => setClientId(e.target.value)} className="fb-input">
-              <option value="">Select Client</option>
-              {clients.map((c) => <option key={c._id} value={c._id}>{c.clientId} — {c.clientName}</option>)}
-            </select>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="fb-label">Service (Search & Auto-Fill)</label>
+              <SearchableServiceSelect
+                services={services}
+                value={serviceId}
+                onChange={(sid) => handleServicePick(sid)}
+                placeholder="Search & select service..."
+              />
+            </div>
+            <div>
+              <label className="fb-label">Schemes (Multiple Select)</label>
+              <MultiSchemeSelect
+                services={services}
+                value={selectedSchemes}
+                onChange={setSelectedSchemes}
+              />
+            </div>
           </div>
-          <div>
-            <label className="fb-label">Service (Optional Auto-Fill)</label>
-            <select value={serviceId} onChange={(e) => handleServicePick(e.target.value)} className="fb-input">
-              <option value="">Custom Item</option>
-              {services.map((s) => (
-                <option key={s._id} value={s._id}>
-                  {s.name} {s.sellingPrice ? `(₹${s.sellingPrice})` : ''}
-                </option>
-              ))}
-            </select>
-          </div>
+
           <div><label className="fb-label">Line Item Description *</label><input required value={description} onChange={(e) => setDescription(e.target.value)} className="fb-input" /></div>
           <div className="grid grid-cols-3 gap-2">
             <div><label className="fb-label">Qty</label><input type="number" min={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} className="fb-input" /></div>
             <div><label className="fb-label">Rate Excl. GST</label><input type="number" required value={unitPrice} onChange={(e) => setUnitPrice(e.target.value)} className="fb-input" /></div>
             <div><label className="fb-label">GST %</label><input type="number" value={gstPercent} onChange={(e) => setGstPercent(e.target.value)} className="fb-input" /></div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div>
+              <label className="fb-label">Aadhaar No.</label>
+              <input value={clientAadhaar} onChange={(e) => setClientAadhaar(e.target.value.replace(/[^\d\s-]/g, '').slice(0, 14))} className="fb-input font-mono text-xs" placeholder="12-digit Aadhaar" />
+            </div>
+            <div>
+              <label className="fb-label">PAN Card</label>
+              <input value={clientPan} onChange={(e) => setClientPan(e.target.value.toUpperCase())} className="fb-input font-mono uppercase text-xs" placeholder="ABCDE1234F" />
+            </div>
+            <div>
+              <label className="fb-label">GSTIN</label>
+              <input value={clientGstin} onChange={(e) => setClientGstin(e.target.value.toUpperCase())} className="fb-input font-mono uppercase text-xs" />
+            </div>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="fb-label">Client Owner (Employee)</label>
+              <select value={clientOwnerId} onChange={(e) => setClientOwnerId(e.target.value)} className="fb-input text-xs">
+                <option value="">Default Client Owner</option>
+                {employees.map((emp) => <option key={emp._id} value={emp._id}>{emp.fullName} ({emp.employeeId})</option>)}
+              </select>
+            </div>
+            <div>
+              <label className="fb-label">Deal Closed By (Employee)</label>
+              <select value={closedById} onChange={(e) => setClosedById(e.target.value)} className="fb-input text-xs">
+                <option value="">Select Closing Employee</option>
+                {employees.map((emp) => <option key={emp._id} value={emp._id}>{emp.fullName} ({emp.employeeId})</option>)}
+              </select>
+            </div>
           </div>
           <div>
             <label className="fb-label">GST Mode</label>
@@ -445,6 +560,31 @@ export default function InvoicesPage() {
               <option value="IGST">Inter-State (IGST)</option>
               <option value="NONE">Exempt / No GST</option>
             </select>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50/70 p-3 space-y-2">
+            <div className="text-xs font-bold text-navy-900">Initial Payment Received (Auto-fills Term 2 Outstanding)</div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="fb-label">Initial Payment (INR)</label>
+                <input type="number" min={0} max={grandTotal || undefined} value={initialPaymentReceived} onChange={(e) => setInitialPaymentReceived(e.target.value)} className="fb-input text-xs" placeholder="0" />
+              </div>
+              <div>
+                <label className="fb-label">Payment Mode</label>
+                <select value={paymentMode} onChange={(e) => setPaymentMode(e.target.value)} className="fb-input text-xs">
+                  {['Bank Transfer', 'UPI', 'NEFT', 'RTGS', 'IMPS', 'Razorpay', 'Cash', 'Cheque'].map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
+              <div>
+                <label className="fb-label">UTR / Reference</label>
+                <input value={transactionReference} onChange={(e) => setTransactionReference(e.target.value)} className="fb-input text-xs" placeholder="Optional Ref" />
+              </div>
+            </div>
+            {initPayNum > 0 && grandTotal > 0 && (
+              <div className="text-[11px] font-semibold text-navy-800 flex flex-wrap gap-3 pt-1">
+                <span className="text-emerald-700">Term 1 (Paid): {formatINR(initPayNum)}</span>
+                <span className="text-rose-700">Term 2 (Auto Outstanding): {formatINR(term2Outstanding)}</span>
+              </div>
+            )}
           </div>
           <div className="rounded-lg bg-navy-50 p-3 text-xs space-y-1">
             <div className="flex justify-between"><span>Taxable Subtotal:</span><strong>{formatINR(subtotal)}</strong></div>

@@ -1,12 +1,27 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, ExternalLink, Copy, Share2, Check, CheckCircle2, Ban } from 'lucide-react';
+import { Plus, ExternalLink, Copy, Share2, Check, CheckCircle2, Ban, UserPlus } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
 import ConfirmDialog from '../../components/common/ConfirmDialog';
+import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
+import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { formatINR, formatISTDate } from '../../utils/formatters';
+
+const EMPTY_NEW_CLIENT = {
+  clientName: '',
+  contactPerson: '',
+  mobile: '',
+  email: '',
+  aadhaarNumber: '',
+  pan: '',
+  gstin: '',
+  city: '',
+  state: '',
+  closedBy: '',
+};
 
 export default function PaymentRequestsPage() {
   const { hasPermission } = useAuth();
@@ -16,6 +31,7 @@ export default function PaymentRequestsPage() {
   const [clients, setClients] = useState([]);
   const [apps, setApps] = useState([]);
   const [services, setServices] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [groupBy, setGroupBy] = useState('');
@@ -23,11 +39,15 @@ export default function PaymentRequestsPage() {
 
   const [copiedId, setCopiedId] = useState('');
   const [open, setOpen] = useState(false);
+  const [clientMode, setClientMode] = useState('existing'); // existing | new
+  const [newClientForm, setNewClientForm] = useState(EMPTY_NEW_CLIENT);
   const [err, setErr] = useState('');
   const [form, setForm] = useState({
     clientId: '',
     applicationId: '',
     serviceId: '',
+    schemes: [],
+    schemeName: '',
     description: '',
     baseAmount: '',
     discountAmount: 0,
@@ -57,6 +77,7 @@ export default function PaymentRequestsPage() {
     api.get('/clients', { params: { limit: 100 } }).then((r) => setClients(r.data.data.items || [])).catch(() => {});
     api.get('/applications', { params: { limit: 100 } }).then((r) => setApps(r.data.data.items || [])).catch(() => {});
     api.get('/services').then((r) => setServices(r.data.data || [])).catch(() => {});
+    api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
   }, []);
 
   const handleServicePick = (sid) => {
@@ -65,25 +86,53 @@ export default function PaymentRequestsPage() {
       ...prev,
       serviceId: sid,
       description: svc ? `${svc.name} Consultancy Fee` : prev.description,
-      baseAmount: svc ? svc.basePrice : prev.baseAmount,
-      gstPercent: svc ? svc.gstPercent : prev.gstPercent,
+      baseAmount: svc ? (svc.sellingPrice ?? svc.basePrice ?? prev.baseAmount) : prev.baseAmount,
+      gstPercent: svc ? (svc.gstPercent ?? 18) : prev.gstPercent,
     }));
   };
 
   const handleCreate = async (e) => {
     e.preventDefault();
     setErr('');
+    if (clientMode === 'existing' && !form.clientId) {
+      setErr('Please select an existing client or switch to "+ Add New Client".');
+      return;
+    }
+    if (clientMode === 'new') {
+      if (!newClientForm.clientName.trim() || !newClientForm.contactPerson.trim() || !newClientForm.mobile.trim()) {
+        setErr('New Client Name, Contact Person, and Valid Mobile Number are required.');
+        return;
+      }
+      if (!/^[6-9]\d{9}$/.test(newClientForm.mobile.replace(/\D/g, '').slice(-10))) {
+        setErr('Please enter a valid 10-digit Indian mobile number.');
+        return;
+      }
+    }
     try {
       await api.post('/payment-requests', {
         ...form,
+        clientId: clientMode === 'existing' ? form.clientId : null,
+        ...(clientMode === 'new'
+          ? {
+              newClient: {
+                ...newClientForm,
+                closedBy: newClientForm.closedBy || null,
+              },
+            }
+          : {}),
         applicationId: form.applicationId || null,
         serviceId: form.serviceId || null,
+        schemes: form.schemes,
+        schemeName: form.schemes.join(', ') || form.schemeName,
         baseAmount: Number(form.baseAmount),
         discountAmount: Number(form.discountAmount || 0),
         gstPercent: Number(form.gstPercent),
       });
       setOpen(false);
-      setForm({ clientId: '', applicationId: '', serviceId: '', description: '', baseAmount: '', discountAmount: 0, gstPercent: 18, generateLink: true });
+      setClientMode('existing');
+      setNewClientForm(EMPTY_NEW_CLIENT);
+      setForm({ clientId: '', applicationId: '', serviceId: '', schemes: [], schemeName: '', description: '', baseAmount: '', discountAmount: 0, gstPercent: 18, generateLink: true });
+      api.get('/clients', { params: { limit: 100 } }).then((r) => setClients(r.data.data.items || [])).catch(() => {});
       load();
     } catch (e2) {
       setErr(e2.response?.data?.message || 'Failed to create payment request');
@@ -239,17 +288,88 @@ export default function PaymentRequestsPage() {
         )}
       />
 
-      <Modal open={open} onClose={() => setOpen(false)} title="Create Payment Request & Gateway Link">
+      <Modal open={open} onClose={() => setOpen(false)} title="Create Payment Request & Gateway Link" maxWidth="max-w-2xl">
         <form onSubmit={handleCreate} className="space-y-3">
           {err && <div className="rounded bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-700">{err}</div>}
           <div>
-            <label className="fb-label">Authorized Client *</label>
-            <select required value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} className="fb-input">
-              <option value="">Select Client</option>
-              {clients.map((c) => <option key={c._id} value={c._id}>{c.clientId} — {c.clientName}</option>)}
-            </select>
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="fb-label mb-0">Client Selection *</label>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setClientMode('existing')}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    clientMode === 'existing' ? 'bg-navy-800 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                  }`}
+                >
+                  Existing Client
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClientMode('new')}
+                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                    clientMode === 'new' ? 'bg-gold-500 text-navy-950 shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                  }`}
+                >
+                  <UserPlus className="h-3 w-3" /> Add New Client
+                </button>
+              </div>
+            </div>
+
+            {clientMode === 'existing' ? (
+              <select required value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })} className="fb-input">
+                <option value="">Select Client</option>
+                {clients.map((c) => <option key={c._id} value={c._id}>{c.clientId} — {c.clientName} ({c.mobile})</option>)}
+              </select>
+            ) : (
+              <div className="rounded-xl border border-gold-300 bg-gold-50/30 p-3 space-y-2.5">
+                <div className="text-[11px] font-bold uppercase text-navy-900">New Client Onboarding & Link Generation</div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="fb-label">Client / Company Name *</label>
+                    <input value={newClientForm.clientName} onChange={(e) => setNewClientForm({ ...newClientForm, clientName: e.target.value })} className="fb-input text-xs" placeholder="Apex Agro Pvt Ltd" />
+                  </div>
+                  <div>
+                    <label className="fb-label">Contact Person *</label>
+                    <input value={newClientForm.contactPerson} onChange={(e) => setNewClientForm({ ...newClientForm, contactPerson: e.target.value })} className="fb-input text-xs" placeholder="Full Name" />
+                  </div>
+                  <div>
+                    <label className="fb-label">Mobile Number *</label>
+                    <input value={newClientForm.mobile} onChange={(e) => setNewClientForm({ ...newClientForm, mobile: e.target.value })} className="fb-input text-xs" placeholder="10-digit mobile" />
+                  </div>
+                  <div>
+                    <label className="fb-label">Email</label>
+                    <input type="email" value={newClientForm.email} onChange={(e) => setNewClientForm({ ...newClientForm, email: e.target.value })} className="fb-input text-xs" placeholder="client@company.in" />
+                  </div>
+                  <div>
+                    <label className="fb-label">Aadhaar Card No.</label>
+                    <input value={newClientForm.aadhaarNumber} onChange={(e) => setNewClientForm({ ...newClientForm, aadhaarNumber: e.target.value.replace(/[^\d\s-]/g, '').slice(0, 14) })} className="fb-input text-xs font-mono" placeholder="12-digit Aadhaar" />
+                  </div>
+                  <div>
+                    <label className="fb-label">PAN Card No.</label>
+                    <input value={newClientForm.pan} onChange={(e) => setNewClientForm({ ...newClientForm, pan: e.target.value.toUpperCase() })} className="fb-input text-xs font-mono uppercase" placeholder="ABCDE1234F" />
+                  </div>
+                  <div>
+                    <label className="fb-label">GSTIN</label>
+                    <input value={newClientForm.gstin} onChange={(e) => setNewClientForm({ ...newClientForm, gstin: e.target.value.toUpperCase() })} className="fb-input text-xs font-mono uppercase" placeholder="Optional GSTIN" />
+                  </div>
+                  <div>
+                    <label className="fb-label">City / State</label>
+                    <input value={newClientForm.state} onChange={(e) => setNewClientForm({ ...newClientForm, state: e.target.value })} className="fb-input text-xs" placeholder="State" />
+                  </div>
+                  <div>
+                    <label className="fb-label">Deal Closed By</label>
+                    <select value={newClientForm.closedBy} onChange={(e) => setNewClientForm({ ...newClientForm, closedBy: e.target.value })} className="fb-input text-xs">
+                      <option value="">Self (Logged-in Employee)</option>
+                      {employees.map((emp) => <option key={emp._id} value={emp._id}>{emp.fullName} ({emp.employeeId})</option>)}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-3">
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="fb-label">Application (Optional)</label>
               <select value={form.applicationId} onChange={(e) => setForm({ ...form, applicationId: e.target.value })} className="fb-input">
@@ -258,12 +378,23 @@ export default function PaymentRequestsPage() {
               </select>
             </div>
             <div>
-              <label className="fb-label">Service (Pricing Guard)</label>
-              <select value={form.serviceId} onChange={(e) => handleServicePick(e.target.value)} className="fb-input">
-                <option value="">Custom</option>
-                {services.map((s) => <option key={s._id} value={s._id}>{s.name} (Max {s.maxDiscountPercent ?? 10}% disc)</option>)}
-              </select>
+              <label className="fb-label">Service (Search & Pricing Guard)</label>
+              <SearchableServiceSelect
+                services={services}
+                value={form.serviceId}
+                onChange={(sid) => handleServicePick(sid)}
+                placeholder="Search & select service..."
+              />
             </div>
+          </div>
+
+          <div>
+            <label className="fb-label">Schemes (Multiple Select)</label>
+            <MultiSchemeSelect
+              services={services}
+              value={form.schemes}
+              onChange={(arr) => setForm({ ...form, schemes: arr, schemeName: arr.join(', ') })}
+            />
           </div>
           <div><label className="fb-label">Description *</label><input required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="fb-input" placeholder="e.g. CGTMSE Advisory Fee - Term 1" /></div>
           <div className="grid grid-cols-3 gap-2">

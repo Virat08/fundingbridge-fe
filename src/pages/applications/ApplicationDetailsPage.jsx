@@ -145,9 +145,14 @@ export default function ApplicationDetailsPage() {
           <div className="text-slate-500">{app.client?.email || '—'}</div>
         </div>
         <div className="fb-card p-4 space-y-1">
-          <div className="font-bold uppercase text-slate-400 text-[10px]">Service Information</div>
+          <div className="font-bold uppercase text-slate-400 text-[10px]">Service & Schemes</div>
           <div className="text-sm font-bold text-navy-900">{app.serviceName}</div>
-          <div className="text-slate-600">Scheme: {app.schemeName || '—'}</div>
+          <div className="text-slate-600">
+            Schemes:{' '}
+            {Array.isArray(app.schemes) && app.schemes.length > 0
+              ? app.schemes.join(', ')
+              : app.schemeName || '—'}
+          </div>
           <div className="text-slate-500">Service Deduction: {formatINR(app.serviceDeduction || 0)}</div>
         </div>
         <div className="fb-card p-4 space-y-1">
@@ -164,8 +169,8 @@ export default function ApplicationDetailsPage() {
         </div>
       </div>
 
-      {/* Payment Terms Schedule + Ownership + Identification */}
-      {(app.paymentTerms?.length > 0 || app.owners?.length > 0 || app.identification?.pan || app.identification?.gstin) && (
+      {/* Payment Terms Schedule + Employee Ownership + Identification */}
+      {(app.paymentTerms?.length > 0 || app.owners?.length > 0 || app.assignedTo || app.closeByEmployee || app.identification?.aadhaar || app.identification?.pan || app.identification?.gstin) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
           {app.paymentTerms?.length > 0 && (
             <div className="fb-card p-4 space-y-2">
@@ -188,9 +193,28 @@ export default function ApplicationDetailsPage() {
             </div>
           )}
           <div className="fb-card p-4 space-y-3">
+            <div>
+              <div className="font-bold uppercase text-navy-900 mb-1.5">Employee Ownership</div>
+              <div className="grid grid-cols-2 gap-2 rounded-lg bg-navy-50/50 border border-navy-100 p-2.5 text-[11px]">
+                <div>
+                  <span className="text-slate-400 block">Client Owner (Whose Client)</span>
+                  <strong className="text-navy-900">
+                    {app.assignedTo?.fullName ? `${app.assignedTo.fullName} (${app.assignedTo.employeeId})` : '—'}
+                  </strong>
+                </div>
+                <div>
+                  <span className="text-slate-400 block">Closed By (Employee)</span>
+                  <strong className="text-navy-900">
+                    {app.closeByEmployee?.fullName
+                      ? `${app.closeByEmployee.fullName} (${app.closeByEmployee.employeeId})`
+                      : app.assignedTo?.fullName || '—'}
+                  </strong>
+                </div>
+              </div>
+            </div>
             {app.owners?.length > 0 && (
               <div>
-                <div className="font-bold uppercase text-navy-900 mb-1.5">Ownership & Promoters</div>
+                <div className="font-bold uppercase text-navy-900 mb-1.5">Promoters / Directors</div>
                 <div className="space-y-1">
                   {app.owners.map((o, i) => (
                     <div key={i} className="flex justify-between rounded bg-slate-50 px-2.5 py-1.5 border border-slate-100">
@@ -201,17 +225,16 @@ export default function ApplicationDetailsPage() {
                 </div>
               </div>
             )}
-            {(app.identification?.pan || app.identification?.gstin || app.identification?.cin || app.identification?.udyamNumber) && (
-              <div>
-                <div className="font-bold uppercase text-navy-900 mb-1.5">Business Identification</div>
-                <div className="grid grid-cols-2 gap-2 text-[11px]">
-                  {app.identification.pan && <div><span className="text-slate-400">PAN:</span> <strong className="font-mono">{app.identification.pan}</strong></div>}
-                  {app.identification.gstin && <div><span className="text-slate-400">GSTIN:</span> <strong className="font-mono">{app.identification.gstin}</strong></div>}
-                  {app.identification.cin && <div><span className="text-slate-400">CIN:</span> <strong className="font-mono">{app.identification.cin}</strong></div>}
-                  {app.identification.udyamNumber && <div><span className="text-slate-400">Udyam:</span> <strong className="font-mono">{app.identification.udyamNumber}</strong></div>}
-                </div>
+            <div>
+              <div className="font-bold uppercase text-navy-900 mb-1.5">Client & Business Identification</div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
+                <div><span className="text-slate-400">Aadhaar Card:</span> <strong className="font-mono">{app.identification?.aadhaar || app.client?.aadhaarNumber || '—'}</strong></div>
+                <div><span className="text-slate-400">PAN Card:</span> <strong className="font-mono">{app.identification?.pan || app.client?.businessDetails?.pan || '—'}</strong></div>
+                <div><span className="text-slate-400">GSTIN:</span> <strong className="font-mono">{app.identification?.gstin || app.client?.gstin || '—'}</strong></div>
+                {app.identification?.cin && <div><span className="text-slate-400">CIN:</span> <strong className="font-mono">{app.identification.cin}</strong></div>}
+                {app.identification?.udyamNumber && <div><span className="text-slate-400">Udyam:</span> <strong className="font-mono">{app.identification.udyamNumber}</strong></div>}
               </div>
-            )}
+            </div>
           </div>
         </div>
       )}

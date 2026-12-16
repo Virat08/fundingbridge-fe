@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import api from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import AddClientModal from '../../components/modules/AddClientModal';
+import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
+import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { FintechPageTransition } from '../../components/common/MotionPrimitives';
 import { formatINR } from '../../utils/formatters';
 
@@ -24,15 +27,23 @@ function round2(n) {
 
 export default function CreateApplicationPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   const [clients, setClients] = useState([]);
   const [services, setServices] = useState([]);
+  const [employees, setEmployees] = useState([]);
   const [maxTermsAllowed, setMaxTermsAllowed] = useState(6);
 
   // General Section
   const [clientId, setClientId] = useState('');
   const [applicationAmount, setApplicationAmount] = useState('');
   const [applicationDate, setApplicationDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [initialPaymentReceived, setInitialPaymentReceived] = useState('');
+  const [selectedSchemes, setSelectedSchemes] = useState([]);
+
+  // Employee Ownership
+  const [clientOwnerId, setClientOwnerId] = useState(user?._id || '');
+  const [closeByEmployeeId, setCloseByEmployeeId] = useState(user?._id || '');
 
   // Add Client Modal
   const [clientModalOpen, setClientModalOpen] = useState(false);
@@ -64,6 +75,7 @@ export default function CreateApplicationPage() {
 
   // TAB 3: Identification
   const [identification, setIdentification] = useState({
+    aadhaar: '',
     pan: '',
     gstin: '',
     cin: '',
@@ -86,6 +98,7 @@ export default function CreateApplicationPage() {
   useEffect(() => {
     api.get('/clients', { params: { limit: 200 } }).then((r) => setClients(r.data.data.items || [])).catch(() => {});
     api.get('/services', { params: { activeOnly: 'true' } }).then((r) => setServices(r.data.data || [])).catch(() => {});
+    api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
     api
       .get('/settings/public-config')
       .then((r) => {
@@ -96,19 +109,56 @@ export default function CreateApplicationPage() {
       .catch(() => {});
   }, []);
 
-  // Auto-populate identification from selected client if blank
+  // Auto-populate identification & employee ownership from selected client
   const handleSelectClient = (cid, clientList = clients) => {
     setClientId(cid);
     const c = clientList.find((x) => x._id === cid);
     if (c) {
       setIdentification((prev) => ({
         ...prev,
-        pan: prev.pan || c.businessDetails?.pan || '',
-        gstin: prev.gstin || c.gstin || '',
-        cin: prev.cin || c.businessDetails?.cin || '',
-        udyamNumber: prev.udyamNumber || c.businessDetails?.udyamNumber || '',
+        aadhaar: c.aadhaarNumber || c.businessDetails?.aadhaar || prev.aadhaar || '',
+        pan: c.businessDetails?.pan || prev.pan || '',
+        gstin: c.gstin || prev.gstin || '',
+        cin: c.businessDetails?.cin || prev.cin || '',
+        udyamNumber: c.businessDetails?.udyamNumber || prev.udyamNumber || '',
       }));
+      const ownerId = c.assignedTo?._id || c.assignedTo;
+      const closedId = c.closedBy?._id || c.closedBy;
+      if (ownerId && user?.role !== 'SALES_EXECUTIVE') setClientOwnerId(ownerId);
+      if (closedId) setCloseByEmployeeId(closedId);
     }
+  };
+
+  // Auto-sync Term 1 (Initial Payment Received) & Term 2 (Outstanding Balance)
+  const handleInitialPaymentChange = (val) => {
+    setInitialPaymentReceived(val);
+    const initAmt = Number(val || 0);
+    const totalAmt = Number(applicationAmount || 0);
+    if (initAmt <= 0 || !totalAmt || totalAmt <= initAmt) {
+      return;
+    }
+    const outstanding = round2(totalAmt - initAmt);
+    setTerms((prev) => {
+      const firstSvc = prev[0]?.serviceId || '';
+      return [
+        {
+          termLabel: 'Term 1',
+          amount: String(initAmt),
+          serviceId: firstSvc,
+          dueDate: prev[0]?.dueDate || applicationDate,
+          paymentStatus: 'Paid',
+          proofFile: prev[0]?.proofFile || null,
+        },
+        {
+          termLabel: 'Term 2',
+          amount: String(outstanding),
+          serviceId: prev[1]?.serviceId || firstSvc,
+          dueDate: prev[1]?.dueDate || '',
+          paymentStatus: 'Pending',
+          proofFile: prev[1]?.proofFile || null,
+        },
+      ];
+    });
   };
 
   const handleNewClientSelected = (newClient) => {
@@ -124,11 +174,14 @@ export default function CreateApplicationPage() {
 
   const addTermRow = () => {
     if (terms.length >= maxTermsAllowed) return;
+    const allocatedSoFar = terms.reduce((s, t) => s + Number(t.amount || 0), 0);
+    const totalTarget = Number(applicationAmount || 0);
+    const remAmt = totalTarget > allocatedSoFar ? round2(totalTarget - allocatedSoFar) : '';
     setTerms((prev) => [
       ...prev,
       {
         termLabel: `Term ${prev.length + 1}`,
-        amount: '',
+        amount: remAmt !== '' ? String(remAmt) : '',
         serviceId: prev[0]?.serviceId || '',
         dueDate: '',
         paymentStatus: 'Pending',
@@ -138,8 +191,8 @@ export default function CreateApplicationPage() {
   };
 
   const updateTerm = (idx, patch) => {
-    setTerms((prev) =>
-      prev.map((row, i) => {
+    setTerms((prev) => {
+      const updated = prev.map((row, i) => {
         if (i !== idx) return row;
         const next = { ...row, ...patch };
         if (patch.serviceId !== undefined && patch.serviceId) {
@@ -155,8 +208,29 @@ export default function CreateApplicationPage() {
           }
         }
         return next;
-      })
-    );
+      });
+      // When 2 terms exist and Term 1 amount or payment status updates, auto-fill Term 2 with outstanding balance
+      if (idx === 0 && Number(applicationAmount || 0) > 0) {
+        const total = Number(applicationAmount);
+        const t1Amt = Number(updated[0]?.amount || 0);
+        if ((patch.amount !== undefined || patch.paymentStatus === 'Paid') && t1Amt > 0 && t1Amt < total) {
+          const rem = round2(total - t1Amt);
+          if (updated.length === 2) {
+            updated[1] = { ...updated[1], amount: String(rem) };
+          } else if (updated.length === 1 && patch.paymentStatus === 'Paid') {
+            updated.push({
+              termLabel: 'Term 2',
+              amount: String(rem),
+              serviceId: updated[0].serviceId || '',
+              dueDate: '',
+              paymentStatus: 'Pending',
+              proofFile: null,
+            });
+          }
+        }
+      }
+      return updated;
+    });
   };
 
   const removeTerm = (idx) => {
@@ -239,6 +313,9 @@ export default function CreateApplicationPage() {
         agreedAmount: calc.targetTotal,
         gstMode,
         gstPercent: Number(gstPercent),
+        initialPaymentAmount: Number(initialPaymentReceived || 0),
+        assignedTo: clientOwnerId || undefined,
+        closeByEmployee: closeByEmployeeId || null,
         paymentTerms: terms.map((t, i) => ({
           termLabel: t.termLabel || `Term ${i + 1}`,
           amount: calc.rows[i].incl,
@@ -252,7 +329,8 @@ export default function CreateApplicationPage() {
         applicationTitle: desc.applicationTitle,
         applicationDescription: desc.applicationDescription,
         fundingRequired: Number(desc.fundingRequired || 0),
-        schemeName: desc.schemeName,
+        schemes: selectedSchemes,
+        schemeName: selectedSchemes.length > 0 ? selectedSchemes.join(', ') : desc.schemeName,
         projectDetails: desc.projectDetails,
         internalRemarksText: desc.internalRemarksText,
         specialInstructions: desc.specialInstructions,
@@ -401,18 +479,30 @@ export default function CreateApplicationPage() {
             </div>
           </div>
 
+            <div>
+              <label className="fb-label">Date of Application *</label>
+              <input
+                type="date"
+                required
+                value={applicationDate}
+                onChange={(e) => setApplicationDate(e.target.value)}
+                className="fb-input"
+              />
+            </div>
+          </div>
           <div>
-            <label className="fb-label">Date of Application *</label>
-            <input
-              type="date"
-              required
-              value={applicationDate}
-              onChange={(e) => setApplicationDate(e.target.value)}
-              className="fb-input"
+            <label className="fb-label">Select Schemes (Multiple)</label>
+            <MultiSchemeSelect
+              services={services}
+              value={selectedSchemes}
+              onChange={(arr) => {
+                setSelectedSchemes(arr);
+                setDesc((prev) => ({ ...prev, schemeName: arr.join(', ') }));
+              }}
+              placeholder="Search & select multiple schemes (CGTMSE, SIDBI, PMEGP, Startup India...)"
             />
           </div>
         </div>
-      </div>
 
       {/* 4 TABS */}
       <div className="fb-card overflow-hidden">
@@ -463,14 +553,43 @@ export default function CreateApplicationPage() {
           {/* TAB 1: PAYMENT TERMS */}
           {activeTab === 'payment_terms' && (
             <div className="space-y-4">
-              <div className="overflow-x-auto rounded-xl border border-slate-200">
+              {/* Quick Initial Payment Received -> Auto-populates Term 1 (Paid) & Term 2 (Outstanding) */}
+              <div className="rounded-xl border border-navy-200 bg-navy-50/50 p-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div>
+                  <div className="font-bold text-navy-900">Initial Payment Received (Optional Auto-Split)</div>
+                  <div className="text-[11px] text-slate-500">
+                    Enter initial payment received to automatically set Term 1 (Paid) and auto-populate the outstanding balance into Term 2.
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="relative w-44">
+                    <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-slate-400">₹</span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={initialPaymentReceived}
+                      onChange={(e) => handleInitialPaymentChange(e.target.value)}
+                      placeholder="Initial received"
+                      className="fb-input pl-7 py-1.5 text-xs bg-white"
+                    />
+                  </div>
+                  {Number(applicationAmount || 0) > 0 && Number(initialPaymentReceived || 0) > 0 && (
+                    <span className="rounded-lg bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 font-semibold text-emerald-800">
+                      Term 2 Outstanding: {formatINR(Math.max(0, round2(Number(applicationAmount) - Number(initialPaymentReceived))))}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="overflow-x-visible rounded-xl border border-slate-200">
                 <table className="min-w-full divide-y divide-slate-200 text-xs">
                   <thead className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
                     <tr>
                       <th className="px-3 py-2.5 text-left">Payment Term</th>
                       <th className="px-3 py-2.5 text-left">Amount ({gstMode === 'inclusive' ? 'Incl. GST' : 'Excl. GST'})</th>
+                      <th className="px-3 py-2.5 text-left">Status</th>
                       <th className="px-3 py-2.5 text-right">Included GST ({gstPercent}%)</th>
-                      <th className="px-3 py-2.5 text-left">Services *</th>
+                      <th className="px-3 py-2.5 text-left">Services (Search) *</th>
                       <th className="px-3 py-2.5 text-left">Due Date</th>
                       <th className="px-3 py-2.5 text-left">Payment Proof</th>
                       <th className="px-3 py-2.5 text-right">Action</th>
@@ -485,7 +604,7 @@ export default function CreateApplicationPage() {
                             <select
                               value={term.termLabel}
                               onChange={(e) => updateTerm(idx, { termLabel: e.target.value })}
-                              className="fb-input py-1.5 text-xs min-w-[110px]"
+                              className="fb-input py-1.5 text-xs min-w-[105px]"
                             >
                               {Array.from({ length: maxTermsAllowed }, (_, n) => `Term ${n + 1}`).map((lbl) => (
                                 <option key={lbl} value={lbl}>{lbl}</option>
@@ -500,29 +619,29 @@ export default function CreateApplicationPage() {
                               value={term.amount}
                               onChange={(e) => updateTerm(idx, { amount: e.target.value })}
                               placeholder="₹0"
-                              className="fb-input py-1.5 text-xs w-32"
+                              className="fb-input py-1.5 text-xs w-28"
                             />
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <select
+                              value={term.paymentStatus}
+                              onChange={(e) => updateTerm(idx, { paymentStatus: e.target.value })}
+                              className="fb-input py-1.5 text-xs min-w-[95px]"
+                            >
+                              <option value="Pending">Pending</option>
+                              <option value="Paid">Paid (Received)</option>
+                            </select>
                           </td>
                           <td className="px-3 py-2.5 text-right font-semibold text-navy-900 whitespace-nowrap">
                             {formatINR(c?.gst || 0)}
                           </td>
-                          <td className="px-3 py-2.5">
-                            <select
+                          <td className="px-3 py-2.5 min-w-[230px]">
+                            <SearchableServiceSelect
+                              services={services}
                               value={term.serviceId}
-                              onChange={(e) => updateTerm(idx, { serviceId: e.target.value })}
-                              className="fb-input py-1.5 text-xs min-w-[200px]"
-                            >
-                              <option value="">Select services</option>
-                              {services.map((s) => (
-                                <option key={s._id} value={s._id}>
-                                  {s.name}
-                                  {s.sellingPrice ? ` — ₹${s.sellingPrice}` : ''}
-                                  {s.serviceDeduction !== null && s.serviceDeduction !== undefined
-                                    ? ` (Ded: ₹${s.serviceDeduction})`
-                                    : ''}
-                                </option>
-                              ))}
-                            </select>
+                              onChange={(sid) => updateTerm(idx, { serviceId: sid })}
+                              placeholder="Search & pick service..."
+                            />
                           </td>
                           <td className="px-3 py-2.5">
                             <input
@@ -610,7 +729,51 @@ export default function CreateApplicationPage() {
 
           {/* TAB 2: OWNERSHIP */}
           {activeTab === 'ownership' && (
-            <div className="space-y-3">
+            <div className="space-y-5">
+              {/* Employee Ownership (Whose Client & Who Closed It) */}
+              <div className="rounded-xl border border-navy-200 bg-navy-50/40 p-4 space-y-3">
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wide text-navy-900">Employee Ownership Details</div>
+                  <div className="text-[11px] text-slate-500">Specify whose client this is (Account Owner) and which employee closed the deal.</div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="fb-label">Client Owner (Whose Client) *</label>
+                    <select
+                      value={clientOwnerId}
+                      disabled={user?.role === 'SALES_EXECUTIVE'}
+                      onChange={(e) => setClientOwnerId(e.target.value)}
+                      className="fb-input text-xs disabled:bg-slate-100"
+                    >
+                      <option value="">Select Client Owner</option>
+                      {employees.map((emp) => (
+                        <option key={emp._id} value={emp._id}>
+                          {emp.fullName} ({emp.employeeId}) — {emp.role?.replace('_', ' ')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="fb-label">Deal Closed By (Whom Did Close It) *</label>
+                    <select
+                      value={closeByEmployeeId}
+                      onChange={(e) => setCloseByEmployeeId(e.target.value)}
+                      className="fb-input text-xs"
+                    >
+                      <option value="">Select Closing Employee</option>
+                      {employees.map((emp) => (
+                        <option key={emp._id} value={emp._id}>
+                          {emp.fullName} ({emp.employeeId}) — {emp.role?.replace('_', ' ')}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {/* Promoters / Company Directors */}
+              <div className="space-y-2">
+                <div className="text-xs font-bold uppercase tracking-wide text-slate-500">Client Promoters / Directors (Optional)</div>
               {owners.map((owner, idx) => (
                 <div key={idx} className="grid grid-cols-1 sm:grid-cols-5 gap-3 rounded-xl border border-slate-200 p-3 bg-slate-50/50">
                   <div>
@@ -680,6 +843,7 @@ export default function CreateApplicationPage() {
               >
                 <Plus className="h-3.5 w-3.5" /> Add Owner / Director
               </button>
+              </div>
             </div>
           )}
 
@@ -687,12 +851,21 @@ export default function CreateApplicationPage() {
           {activeTab === 'identification' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <div>
-                <label className="fb-label">PAN Number</label>
-                <input value={identification.pan} onChange={(e) => setIdentification({ ...identification, pan: e.target.value.toUpperCase() })} className="fb-input font-mono" />
+                <label className="fb-label">Aadhaar Card Number</label>
+                <input
+                  value={identification.aadhaar}
+                  onChange={(e) => setIdentification({ ...identification, aadhaar: e.target.value.replace(/[^\d\s-]/g, '').slice(0, 14) })}
+                  className="fb-input font-mono"
+                  placeholder="12-digit Aadhaar No."
+                />
+              </div>
+              <div>
+                <label className="fb-label">PAN Card Number</label>
+                <input value={identification.pan} onChange={(e) => setIdentification({ ...identification, pan: e.target.value.toUpperCase() })} className="fb-input font-mono" placeholder="ABCDE1234F" />
               </div>
               <div>
                 <label className="fb-label">GSTIN</label>
-                <input value={identification.gstin} onChange={(e) => setIdentification({ ...identification, gstin: e.target.value.toUpperCase() })} className="fb-input font-mono" />
+                <input value={identification.gstin} onChange={(e) => setIdentification({ ...identification, gstin: e.target.value.toUpperCase() })} className="fb-input font-mono" placeholder="29ABBFB5329H1ZG" />
               </div>
               <div>
                 <label className="fb-label">CIN / LLPIN</label>
@@ -725,8 +898,15 @@ export default function CreateApplicationPage() {
                 <input type="number" value={desc.fundingRequired} onChange={(e) => setDesc({ ...desc, fundingRequired: e.target.value })} className="fb-input" placeholder="0" />
               </div>
               <div>
-                <label className="fb-label">Scheme Details</label>
-                <input value={desc.schemeName} onChange={(e) => setDesc({ ...desc, schemeName: e.target.value })} className="fb-input" placeholder="CGTMSE / PMEGP / SIDBI / Startup India" />
+                <label className="fb-label">Schemes (Multiple Select)</label>
+                <MultiSchemeSelect
+                  services={services}
+                  value={selectedSchemes}
+                  onChange={(arr) => {
+                    setSelectedSchemes(arr);
+                    setDesc((prev) => ({ ...prev, schemeName: arr.join(', ') }));
+                  }}
+                />
               </div>
               <div>
                 <label className="fb-label">Internal Remarks</label>

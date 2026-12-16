@@ -30,6 +30,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { formatINR } from '../../utils/formatters';
 import Modal from '../../components/common/Modal';
+import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
+import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import KpiCard from '../../components/common/KpiCard';
 import RadialGaugeCard from '../../components/common/RadialGaugeCard';
 import AnimatedBrandBackdrop from '../../components/common/AnimatedBrandBackdrop';
@@ -70,6 +72,7 @@ export default function SalesExecutiveDashboard() {
     serviceId: '',
     applicationTitle: '',
     schemeName: '',
+    schemes: [],
     paymentTerm: 'Term 1',
     agreedAmount: '',
     fundingRequired: '',
@@ -418,19 +421,20 @@ export default function SalesExecutiveDashboard() {
             </div>
             <div>
               <label className="fb-label">Service *</label>
-              <select
-                required
+              <SearchableServiceSelect
+                services={services}
                 value={appForm.serviceId}
-                onChange={(e) => setAppForm({ ...appForm, serviceId: e.target.value })}
-                className="fb-input"
-              >
-                <option value="">Select active service</option>
-                {services.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(sid) => setAppForm({ ...appForm, serviceId: sid })}
+                placeholder="Search active service..."
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="fb-label">Schemes (Multiple Select)</label>
+              <MultiSchemeSelect
+                services={services}
+                value={appForm.schemes}
+                onChange={(arr) => setAppForm({ ...appForm, schemes: arr, schemeName: arr.join(', ') })}
+              />
             </div>
             <div className="sm:col-span-2">
               <label className="fb-label">Application Title *</label>

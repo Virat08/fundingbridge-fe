@@ -5,6 +5,8 @@ import api, { downloadBlob } from '../../services/api';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
+import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
+import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { FintechPageTransition } from '../../components/common/MotionPrimitives';
 import { formatINR, formatISTDate, APPLICATION_STATUSES } from '../../utils/formatters';
 
@@ -31,6 +33,7 @@ export default function ApplicationsPage() {
     clientId: '',
     serviceId: '',
     schemeName: '',
+    schemes: [],
     applicationTitle: '',
     applicationDescription: '',
     fundingRequired: 0,
@@ -319,28 +322,29 @@ export default function ApplicationsPage() {
           </div>
           <div>
             <label className="fb-label">Service *</label>
-            <select
-              required
+            <SearchableServiceSelect
+              services={services.filter((s) => s.isActive !== false)}
               value={form.serviceId}
-              onChange={(e) => {
-                const svc = services.find((s) => s._id === e.target.value);
+              onChange={(sid, svc) =>
                 setForm({
                   ...form,
-                  serviceId: e.target.value,
-                  agreedAmount: svc ? Math.round(svc.basePrice * (1 + (svc.gstPercent || 18) / 100)) : '',
-                });
-              }}
-              className="fb-input"
-            >
-              <option value="">Select Service</option>
-              {services.filter((s) => s.isActive !== false).map((s) => (
-                <option key={s._id} value={s._id}>{s.name} ({formatINR(s.basePrice)})</option>
-              ))}
-            </select>
+                  serviceId: sid,
+                  agreedAmount: svc ? Math.round((svc.sellingPrice ?? svc.basePrice ?? 0) * (1 + (svc.gstPercent || 18) / 100)) : '',
+                })
+              }
+              placeholder="Search & select active service..."
+            />
           </div>
           <div><label className="fb-label">Application Title *</label><input required value={form.applicationTitle} onChange={(e) => setForm({ ...form, applicationTitle: e.target.value })} className="fb-input" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div><label className="fb-label">Scheme Name</label><input value={form.schemeName} onChange={(e) => setForm({ ...form, schemeName: e.target.value })} className="fb-input" /></div>
+            <div className="col-span-2">
+              <label className="fb-label">Schemes (Select Multiple)</label>
+              <MultiSchemeSelect
+                services={services}
+                value={form.schemes}
+                onChange={(arr) => setForm({ ...form, schemes: arr, schemeName: arr.join(', ') })}
+              />
+            </div>
             <div>
               <label className="fb-label">Payment Term</label>
               <select value={form.paymentTerm} onChange={(e) => setForm({ ...form, paymentTerm: e.target.value })} className="fb-input">
