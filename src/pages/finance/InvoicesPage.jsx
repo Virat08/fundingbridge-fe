@@ -114,6 +114,21 @@ export default function InvoicesPage() {
     });
   }, [invoices, typeFilter, dateFrom]);
 
+  // Exclude Proforma Invoices superseded by Tax Invoice so employee/admin summaries NEVER show double totals
+  const activeSummary = useMemo(() => {
+    const active = filtered.filter((inv) => !inv.supersededByTaxInvoice && !['Cancelled', 'Refunded'].includes(inv.status));
+    return active.reduce(
+      (acc, inv) => {
+        acc.total += Number(inv.totalAmount || 0);
+        acc.paid += Number(inv.paidAmount || 0);
+        acc.due += Number(inv.remainingAmount || 0);
+        acc.count += 1;
+        return acc;
+      },
+      { total: 0, paid: 0, due: 0, count: 0 }
+    );
+  }, [filtered]);
+
   const handleServicePick = (sid) => {
     setServiceId(sid);
     const svc = services.find((s) => s._id === sid);
@@ -188,7 +203,14 @@ export default function InvoicesPage() {
       render: (r) => (
         <div>
           <div className="font-mono text-xs font-bold text-navy-900">{r.invoiceNumber}</div>
-          <div className="text-[10px] font-semibold text-gold-700 uppercase">{r.invoiceType || 'Proforma Invoice'}</div>
+          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+            <span className="text-[10px] font-semibold text-gold-700 uppercase">{r.invoiceType || 'Proforma Invoice'}</span>
+            {r.supersededByTaxInvoice && (
+              <span className="rounded bg-slate-100 border border-slate-200 px-1.5 py-0.2 text-[9px] font-bold text-slate-500">
+                Converted {r.convertedTaxInvoiceNumber ? `→ ${r.convertedTaxInvoiceNumber}` : 'to Tax'}
+              </span>
+            )}
+          </div>
         </div>
       ),
     },
@@ -202,12 +224,50 @@ export default function InvoicesPage() {
         </div>
       ),
     },
-    { key: 'subtotal', label: 'Taxable', render: (r) => <span className="text-xs">{formatINR(r.subtotal)}</span> },
-    { key: 'totalGstAmount', label: 'GST', render: (r) => <span className="text-xs">{formatINR(r.totalGstAmount)}</span> },
-    { key: 'totalAmount', label: 'Total', render: (r) => <span className="font-bold text-navy-900">{formatINR(r.totalAmount)}</span> },
-    { key: 'paidAmount', label: 'Paid', render: (r) => <span className="font-semibold text-emerald-700">{formatINR(r.paidAmount)}</span> },
-    { key: 'remainingAmount', label: 'Balance Due', render: (r) => <span className="font-semibold text-rose-700">{formatINR(r.remainingAmount)}</span> },
-    { key: 'status', label: 'Status', render: (r) => <StatusBadge value={r.status} /> },
+    { key: 'subtotal', label: 'Taxable', render: (r) => <span className={`text-xs ${r.supersededByTaxInvoice ? 'text-slate-400 line-through' : ''}`}>{formatINR(r.subtotal)}</span> },
+    { key: 'totalGstAmount', label: 'GST', render: (r) => <span className={`text-xs ${r.supersededByTaxInvoice ? 'text-slate-400 line-through' : ''}`}>{formatINR(r.totalGstAmount)}</span> },
+    {
+      key: 'totalAmount',
+      label: 'Total',
+      render: (r) =>
+        r.supersededByTaxInvoice ? (
+          <span className="text-xs text-slate-400 line-through" title="Superseded by Tax Invoice (not double-counted)">
+            {formatINR(r.totalAmount)}
+          </span>
+        ) : (
+          <span className="font-bold text-navy-900">{formatINR(r.totalAmount)}</span>
+        ),
+    },
+    {
+      key: 'paidAmount',
+      label: 'Paid',
+      render: (r) =>
+        r.supersededByTaxInvoice ? (
+          <span className="text-[11px] text-slate-400">Moved to Tax</span>
+        ) : (
+          <span className="font-semibold text-emerald-700">{formatINR(r.paidAmount)}</span>
+        ),
+    },
+    {
+      key: 'remainingAmount',
+      label: 'Balance Due',
+      render: (r) =>
+        r.supersededByTaxInvoice ? (
+          <span className="text-[11px] text-slate-400">—</span>
+        ) : (
+          <span className="font-semibold text-rose-700">{formatINR(r.remainingAmount)}</span>
+        ),
+    },
+    {
+      key: 'status',
+      label: 'Status',
+      render: (r) =>
+        r.supersededByTaxInvoice ? (
+          <StatusBadge value="Converted" />
+        ) : (
+          <StatusBadge value={r.status} />
+        ),
+    },
     {
       key: 'actions',
       label: 'Actions',
@@ -220,7 +280,7 @@ export default function InvoicesPage() {
           <button type="button" onClick={() => downloadBlob(`/invoices/${r._id}/pdf`, `${r.invoiceNumber.replace(/[\\/]+/g, '-')}.pdf`)} className="rounded p-1.5 text-gold-700 hover:bg-gold-50" title="Download PDF">
             <Download className="h-4 w-4" />
           </button>
-          {canManage && r.invoiceType === 'Proforma Invoice' && (
+          {canManage && r.invoiceType === 'Proforma Invoice' && !r.supersededByTaxInvoice && (
             <button type="button" onClick={() => setTaxConvertTarget(r)} className="rounded p-1.5 text-emerald-700 hover:bg-emerald-50" title="Generate Tax Invoice">
               <FileCheck className="h-4 w-4" />
             </button>
@@ -255,6 +315,22 @@ export default function InvoicesPage() {
           <CheckCircle2 className="h-4 w-4 text-emerald-600" /> {toastMsg}
         </div>
       )}
+
+      {/* Non-duplicated Active Invoice Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="fb-card p-3.5">
+          <div className="text-[11px] font-semibold uppercase text-slate-400">Active Invoice Value ({activeSummary.count} deals)</div>
+          <div className="mt-1 text-lg font-extrabold text-navy-900">{formatINR(activeSummary.total)}</div>
+        </div>
+        <div className="fb-card p-3.5">
+          <div className="text-[11px] font-semibold uppercase text-slate-400">Verified Received</div>
+          <div className="mt-1 text-lg font-extrabold text-emerald-700">{formatINR(activeSummary.paid)}</div>
+        </div>
+        <div className="fb-card p-3.5">
+          <div className="text-[11px] font-semibold uppercase text-slate-400">Active Outstanding Due</div>
+          <div className="mt-1 text-lg font-extrabold text-rose-700">{formatINR(activeSummary.due)}</div>
+        </div>
+      </div>
 
       <EnterpriseTableView
         columns={columns}

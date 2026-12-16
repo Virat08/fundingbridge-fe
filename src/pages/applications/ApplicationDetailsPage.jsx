@@ -1,18 +1,23 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, CheckCircle2, Send, FileUp, Download } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Send, FileUp, Download, Trash2 } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../../components/common/StatusBadge';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { FintechPageTransition } from '../../components/common/MotionPrimitives';
 import { formatINR, formatISTDate, APPLICATION_STATUSES, DOCUMENT_CATEGORIES } from '../../utils/formatters';
 
 export default function ApplicationDetailsPage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
   const [app, setApp] = useState(null);
   const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const [newStatus, setNewStatus] = useState('');
   const [statusRemark, setStatusRemark] = useState('');
@@ -85,6 +90,12 @@ export default function ApplicationDetailsPage() {
     load();
   };
 
+  const handleDeleteApp = async () => {
+    await api.delete(`/applications/${id}`);
+    setDeleteOpen(false);
+    navigate('/applications');
+  };
+
   if (loading || !app) return <div className="p-8 text-center text-slate-500">Loading application...</div>;
 
   const currentIdx = APPLICATION_STATUSES.indexOf(app.currentStatus);
@@ -107,13 +118,24 @@ export default function ApplicationDetailsPage() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => navigate(`/verification-queue?applicationId=${app._id}`)}
-          className="fb-btn-gold text-xs"
-        >
-          Submit Payment Proof
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => navigate(`/verification-queue?applicationId=${app._id}`)}
+            className="fb-btn-gold text-xs"
+          >
+            Submit Payment Proof
+          </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete Application
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Stage Milestone Strip */}
@@ -146,7 +168,17 @@ export default function ApplicationDetailsPage() {
         </div>
         <div className="fb-card p-4 space-y-1">
           <div className="font-bold uppercase text-slate-400 text-[10px]">Service & Schemes</div>
-          <div className="text-sm font-bold text-navy-900">{app.serviceName}</div>
+          {Array.isArray(app.services) && app.services.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {app.services.map((s, idx) => (
+                <span key={idx} className="inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: s.serviceColor || '#0F2547' }}>
+                  {s.serviceName}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <div className="text-sm font-bold text-navy-900">{app.serviceName}</div>
+          )}
           <div className="text-slate-600">
             Schemes:{' '}
             {Array.isArray(app.schemes) && app.schemes.length > 0
@@ -170,7 +202,7 @@ export default function ApplicationDetailsPage() {
       </div>
 
       {/* Payment Terms Schedule + Employee Ownership + Identification */}
-      {(app.paymentTerms?.length > 0 || app.owners?.length > 0 || app.assignedTo || app.closeByEmployee || app.identification?.aadhaar || app.identification?.pan || app.identification?.gstin) && (
+      {(app.paymentTerms?.length > 0 || app.assignedTo || app.closeByEmployee || app.identification?.aadhaar || app.identification?.pan || app.identification?.gstin) && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
           {app.paymentTerms?.length > 0 && (
             <div className="fb-card p-4 space-y-2">
@@ -194,8 +226,8 @@ export default function ApplicationDetailsPage() {
           )}
           <div className="fb-card p-4 space-y-3">
             <div>
-              <div className="font-bold uppercase text-navy-900 mb-1.5">Employee Ownership</div>
-              <div className="grid grid-cols-2 gap-2 rounded-lg bg-navy-50/50 border border-navy-100 p-2.5 text-[11px]">
+              <div className="font-bold uppercase text-navy-900 mb-1.5">Employee Ownership & Share</div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg bg-navy-50/50 border border-navy-100 p-2.5 text-[11px]">
                 <div>
                   <span className="text-slate-400 block">Client Owner (Whose Client)</span>
                   <strong className="text-navy-900">
@@ -210,21 +242,16 @@ export default function ApplicationDetailsPage() {
                       : app.assignedTo?.fullName || '—'}
                   </strong>
                 </div>
-              </div>
-            </div>
-            {app.owners?.length > 0 && (
-              <div>
-                <div className="font-bold uppercase text-navy-900 mb-1.5">Promoters / Directors</div>
-                <div className="space-y-1">
-                  {app.owners.map((o, i) => (
-                    <div key={i} className="flex justify-between rounded bg-slate-50 px-2.5 py-1.5 border border-slate-100">
-                      <span><strong>{o.name}</strong> ({o.designation}) {o.din ? `· DIN: ${o.din}` : ''}</span>
-                      <span className="font-semibold text-navy-800">{o.ownershipPercent}%</span>
-                    </div>
-                  ))}
+                <div>
+                  <span className="text-slate-400 block">Deal Closer Share</span>
+                  <strong className="text-emerald-700">
+                    {app.shareGivenPercent ? `${app.shareGivenPercent}% (` : ''}
+                    {formatINR(app.sharedGiven || 0)}
+                    {app.shareGivenPercent ? ')' : ''}
+                  </strong>
                 </div>
               </div>
-            )}
+            </div>
             <div>
               <div className="font-bold uppercase text-navy-900 mb-1.5">Client & Business Identification</div>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-[11px]">
@@ -360,6 +387,14 @@ export default function ApplicationDetailsPage() {
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={handleDeleteApp}
+        title="Delete Application"
+        message={`Permanently delete application ${app.applicationId} (${app.clientName})? Any unpaid linked proforma invoice will also be removed cleanly.`}
+        confirmLabel="Delete Application"
+      />
     </FintechPageTransition>
   );
 }

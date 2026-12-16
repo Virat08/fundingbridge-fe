@@ -181,16 +181,23 @@ export default function ClientProfilePage() {
           <div className="fb-card p-4 space-y-3">
             <h3 className="text-sm font-bold text-navy-900">Invoices</h3>
             {invoices.map((inv) => (
-              <div key={inv._id} className="rounded-lg border border-slate-200 p-3 flex items-center justify-between text-xs">
+              <div key={inv._id} className={`rounded-lg border p-3 flex items-center justify-between text-xs ${inv.supersededByTaxInvoice ? 'border-slate-200 bg-slate-50/70 opacity-75' : 'border-slate-200 bg-white'}`}>
                 <div>
-                  <div className="font-bold text-navy-900">{inv.invoiceNumber}</div>
-                  <div className="text-slate-500">Total: {formatINR(inv.totalAmount)} · Due: {formatINR(inv.remainingAmount)}</div>
+                  <div className="font-bold text-navy-900">
+                    {inv.invoiceNumber}{' '}
+                    <span className="text-[10px] font-semibold text-gold-700 uppercase ml-1">({inv.invoiceType || 'Proforma'})</span>
+                  </div>
+                  <div className="text-slate-500">
+                    {inv.supersededByTaxInvoice
+                      ? `Converted to Tax Invoice · Value: ${formatINR(inv.totalAmount)} (not double-counted)`
+                      : `Total: ${formatINR(inv.totalAmount)} · Paid: ${formatINR(inv.paidAmount)} · Due: ${formatINR(inv.remainingAmount)}`}
+                  </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <StatusBadge value={inv.status} />
+                  <StatusBadge value={inv.supersededByTaxInvoice ? 'Converted' : inv.status} />
                   <button
                     type="button"
-                    onClick={() => downloadBlob(`/invoices/${inv._id}/pdf`, `${inv.invoiceNumber}.pdf`)}
+                    onClick={() => downloadBlob(`/invoices/${inv._id}/pdf`, `${inv.invoiceNumber.replace(/[\\/]+/g, '-')}.pdf`)}
                     className="fb-btn-secondary px-2.5 py-1 text-xs"
                   >
                     <Download className="h-3.5 w-3.5" /> PDF

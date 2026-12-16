@@ -1,10 +1,12 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Copy, Check, MoreVertical, Eye, Upload } from 'lucide-react';
+import { Plus, Copy, Check, MoreVertical, Eye, Upload, Trash2 } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
 import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { FintechPageTransition } from '../../components/common/MotionPrimitives';
@@ -12,6 +14,9 @@ import { formatINR, formatISTDate, APPLICATION_STATUSES } from '../../utils/form
 
 export default function ApplicationsPage() {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [apps, setApps] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, pages: 1 });
   const [perPage, setPerPage] = useState(25);
@@ -95,6 +100,13 @@ export default function ApplicationsPage() {
     } catch (err) {
       setFormErr(err.response?.data?.message || 'Unable to create application');
     }
+  };
+
+  const handleDeleteApp = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/applications/${deleteTarget._id}`);
+    setDeleteTarget(null);
+    load(pagination.page);
   };
 
   const activeFilters = [statusFilter, paymentFilter, verifFilter].filter(Boolean).length;
@@ -190,6 +202,16 @@ export default function ApplicationsPage() {
           >
             <Upload className="h-4 w-4" />
           </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(r)}
+              className="rounded p-1.5 text-rose-600 hover:bg-rose-50"
+              title="Delete Application (Super Admin)"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
         </div>
       ),
     },
@@ -363,6 +385,15 @@ export default function ApplicationsPage() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDeleteApp}
+        title="Delete Application"
+        message={`Permanently delete application ${deleteTarget?.applicationId} (${deleteTarget?.clientName})? Any unpaid linked proforma invoice will also be cleaned up.`}
+        confirmLabel="Delete Application"
+      />
     </FintechPageTransition>
   );
 }
