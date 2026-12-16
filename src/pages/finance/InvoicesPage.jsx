@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Plus, Download, Printer, Eye, FileCheck, Mail, CheckCircle2 } from 'lucide-react';
+import QRCode from 'qrcode';
 import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
@@ -29,9 +30,11 @@ export default function InvoicesPage() {
     upiId: '',
   });
   const [companyInfo, setCompanyInfo] = useState({
-    companyName: 'FUNDINGBRIDGE BUSINESS SOLUTIONS PRIVATE LIMITED',
+    companyName: 'FUNDING BRIDGE BUSINESS SOLUTIONS PVT. LTD.',
     address: 'Khasra No. 474, Major Asharam Tyagi Marg, Saddiq Nagar, Ghaziabad, Uttar Pradesh - 201001',
+    gstin: '',
   });
+  const [qrDataUrl, setQrDataUrl] = useState('');
 
   const [search, setSearch] = useState('');
   const [clientFilter, setClientFilter] = useState('');
@@ -87,12 +90,38 @@ export default function InvoicesPage() {
       .then((r) => {
         const cp = r.data.data?.settings?.companyProfile;
         if (cp) {
-          setCompanyInfo({ companyName: cp.companyName, address: cp.address });
+          setCompanyInfo({ companyName: cp.companyName, address: cp.address, gstin: cp.gstin || '' });
           if (cp.bankDetails) setBankDetails((b) => ({ ...b, ...cp.bankDetails }));
         }
       })
       .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!viewInvoice) {
+      setQrDataUrl('');
+      return;
+    }
+    const totalIncl = Number(viewInvoice.totalAmount || 0);
+    const paidIncl = Number(viewInvoice.paidAmount || 0);
+    const remIncl = Math.max(0, Number(viewInvoice.remainingAmount ?? totalIncl - paidIncl));
+    const isTax = viewInvoice.invoiceType === 'Tax Invoice';
+    const termsArr = Array.isArray(viewInvoice.paymentTerms) ? viewInvoice.paymentTerms : [];
+    const term1Amt = termsArr.length >= 2 ? Number(termsArr[0].amount || 0) : 0;
+    const tokenIncl =
+      paidIncl > 0 && paidIncl < totalIncl
+        ? paidIncl
+        : !isTax && term1Amt > 0 && term1Amt < totalIncl
+          ? term1Amt
+          : 0;
+    const qrAmt = tokenIncl > 0 ? tokenIncl : remIncl > 0 ? remIncl : totalIncl;
+    const upiId = bankDetails.upiId || 'fundingbridge@idfcbank';
+    const accName = bankDetails.accountName || 'FUNDINGBRIDGE BUSINESS SOLUTIONS PRIVATE LIMITED';
+    const upiUri = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(accName)}&am=${qrAmt}&cu=INR&tn=${encodeURIComponent(viewInvoice.invoiceNumber || '')}`;
+    QRCode.toDataURL(upiUri, { margin: 1, width: 120, color: { dark: '#0F2547', light: '#FFFFFF' } })
+      .then((url) => setQrDataUrl(url))
+      .catch(() => setQrDataUrl(''));
+  }, [viewInvoice, bankDetails]);
 
   const handleSelectClient = (cid) => {
     setClientId(cid);
@@ -397,150 +426,276 @@ export default function InvoicesPage() {
 
       {/* FundingBridge Proforma / Tax Invoice Print & Preview Modal */}
       <Modal open={Boolean(viewInvoice)} onClose={() => setViewInvoice(null)} title={`${viewInvoice?.invoiceType || 'Invoice'} — ${viewInvoice?.invoiceNumber}`} maxWidth="max-w-3xl">
-        {viewInvoice && (
-          <div className="space-y-5 text-xs">
-            {/* Reference-style Invoice Sheet */}
-            <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-5 print:border-none print:p-0">
-              <div className="flex items-start justify-between border-b-2 border-navy-800 pb-4">
-                <div>
-                  <div className="text-sm font-extrabold text-navy-900 uppercase">{companyInfo.companyName}</div>
-                  <div className="text-[11px] text-slate-500 max-w-sm mt-1">{companyInfo.address}</div>
-                </div>
-                <BrandLogo darkBg={false} />
-              </div>
+        {viewInvoice && (() => {
+          const r2 = (n) => Math.round(Number(n || 0) * 100) / 100;
+          const isTax = viewInvoice.invoiceType === 'Tax Invoice';
+          const isCredit = viewInvoice.invoiceType === 'Credit Note';
+          const totalExcl = r2(viewInvoice.subtotal);
+          const totalGst = r2(viewInvoice.totalGstAmount);
+          const totalIncl = r2(viewInvoice.totalAmount);
+          const paidIncl = r2(viewInvoice.paidAmount || 0);
+          const remainingIncl = Math.max(0, r2(viewInvoice.remainingAmount ?? totalIncl - paidIncl));
+          const itemsArr = viewInvoice.items || [];
+          const avgGstPct = itemsArr.length > 0 ? Number(itemsArr[0].gstPercent ?? 18) : 18;
+          const termsArr = Array.isArray(viewInvoice.paymentTerms) ? viewInvoice.paymentTerms : [];
+          const term1Amt = termsArr.length >= 2 ? r2(termsArr[0].amount || 0) : 0;
+          const tokenIncl =
+            paidIncl > 0 && paidIncl < totalIncl
+              ? paidIncl
+              : !isTax && term1Amt > 0 && term1Amt < totalIncl
+                ? term1Amt
+                : 0;
 
-              <div className="text-center">
-                <div className="text-lg font-extrabold tracking-wide text-navy-900 uppercase">
-                  {viewInvoice.invoiceType || 'PROFORMA INVOICE'}
-                </div>
-                <div className="font-mono text-xs font-bold text-gold-700">#{viewInvoice.invoiceNumber}</div>
-              </div>
+          const breakdownRows = [{ label: 'Total Consultancy Fee', val: totalExcl, bold: false, shaded: false, cls: 'text-slate-700' }];
+          if (isTax && viewInvoice.gstType === 'CGST_SGST' && totalGst > 0) {
+            const halfPct = r2(avgGstPct / 2);
+            breakdownRows.push({ label: `CGST @ ${halfPct}%`, val: r2(viewInvoice.cgstAmount || totalGst / 2), bold: false, shaded: false, cls: 'text-slate-700' });
+            breakdownRows.push({ label: `SGST @ ${halfPct}%`, val: r2(viewInvoice.sgstAmount || totalGst - r2(totalGst / 2)), bold: false, shaded: false, cls: 'text-slate-700' });
+          } else if (viewInvoice.gstType === 'IGST' && totalGst > 0) {
+            breakdownRows.push({ label: `IGST @ ${avgGstPct}%`, val: r2(viewInvoice.igstAmount || totalGst), bold: false, shaded: false, cls: 'text-slate-700' });
+          } else {
+            breakdownRows.push({ label: `GST @ ${avgGstPct}%`, val: totalGst, bold: false, shaded: false, cls: 'text-slate-700' });
+          }
+          breakdownRows.push({
+            label: isTax ? 'Total Invoice Charges' : 'Total Consultancy Charges',
+            val: totalIncl,
+            bold: true,
+            shaded: true,
+            cls: 'text-slate-900',
+          });
 
-              <div className="grid grid-cols-2 rounded-lg border border-slate-200 p-3 bg-slate-50/50">
-                <div>
-                  <span className="font-bold text-navy-800">STATUS:</span> <StatusBadge value={viewInvoice.status} />
-                </div>
-                <div className="text-right space-y-0.5">
-                  <div><strong>ISSUE DATE:</strong> {formatISTDate(viewInvoice.issueDate)}</div>
-                  <div><strong>DUE DATE:</strong> {formatISTDate(viewInvoice.dueDate)}</div>
-                </div>
-              </div>
+          if (tokenIncl > 0 && tokenIncl < totalIncl) {
+            const tokenExcl = avgGstPct > 0 ? r2(tokenIncl / (1 + avgGstPct / 100)) : tokenIncl;
+            const tokenGst = r2(tokenIncl - tokenExcl);
+            const balIncl = Math.max(0, r2(totalIncl - tokenIncl));
+            const balExcl = Math.max(0, r2(totalExcl - tokenExcl));
+            const balGst = Math.max(0, r2(balIncl - balExcl));
+            breakdownRows.push({
+              label: paidIncl > 0 ? 'Initial Payment Received (Term 1)' : 'Token Amount Payable Now',
+              val: tokenExcl,
+              bold: false,
+              shaded: false,
+              cls: 'text-slate-700',
+            });
+            breakdownRows.push({
+              label: paidIncl > 0 ? `GST on Initial Payment @ ${avgGstPct}%` : `GST on Token Amount @ ${avgGstPct}%`,
+              val: tokenGst,
+              bold: false,
+              shaded: false,
+              cls: 'text-slate-700',
+            });
+            breakdownRows.push({
+              label: paidIncl > 0 ? 'TOTAL AMOUNT PAID (TERM 1)' : 'TOTAL TOKEN AMOUNT PAYABLE NOW',
+              val: tokenIncl,
+              bold: true,
+              shaded: true,
+              cls: paidIncl > 0 ? 'text-emerald-700' : 'text-slate-900',
+            });
+            breakdownRows.push({ label: 'Balance Consultancy Fee', val: balExcl, bold: false, shaded: false, cls: 'text-slate-700' });
+            breakdownRows.push({ label: `GST on Balance @ ${avgGstPct}%`, val: balGst, bold: false, shaded: false, cls: 'text-slate-700' });
+            breakdownRows.push({
+              label: isTax || paidIncl > 0 ? 'Balance Payable (Term 2)' : 'Balance Payable',
+              val: balIncl,
+              bold: true,
+              shaded: true,
+              cls: 'text-rose-700',
+            });
+          } else if (paidIncl > 0) {
+            breakdownRows.push({ label: 'Amount Paid (Received)', val: paidIncl, bold: false, shaded: false, cls: 'text-emerald-700' });
+            breakdownRows.push({
+              label: 'Balance Payable',
+              val: remainingIncl,
+              bold: true,
+              shaded: true,
+              cls: remainingIncl > 0 ? 'text-rose-700' : 'text-emerald-700',
+            });
+          }
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 rounded-lg border border-slate-200 p-3.5 bg-slate-50/40">
-                <div className="space-y-0.5">
-                  <div className="font-bold text-navy-900 uppercase mb-1">BILLING TO & IDENTIFICATION</div>
-                  <div className="font-semibold text-navy-900">{viewInvoice.clientName}</div>
-                  {viewInvoice.clientContactPerson && <div>Attn: {viewInvoice.clientContactPerson}</div>}
-                  {viewInvoice.clientBillingAddress && <div>{viewInvoice.clientBillingAddress}</div>}
-                  <div>{[viewInvoice.clientState, viewInvoice.clientPincode].filter(Boolean).join(' - ')}</div>
-                  <div className="pt-1.5 mt-1.5 border-t border-slate-200 grid grid-cols-1 gap-0.5 text-[11px]">
-                    <div><span className="text-slate-500 font-semibold">Aadhaar No.:</span> <span className="font-mono font-bold">{viewInvoice.clientAadhaar || 'Not Provided'}</span></div>
-                    <div><span className="text-slate-500 font-semibold">PAN Card:</span> <span className="font-mono font-bold">{viewInvoice.clientPan || 'Not Provided'}</span></div>
-                    <div><span className="text-slate-500 font-semibold">GSTIN:</span> <span className="font-mono font-bold">{viewInvoice.clientGstin || 'Not Provided'}</span></div>
+          const numPrefix = isTax ? 'Invoice No.:' : isCredit ? 'Credit Note No.:' : 'PI No.:';
+          const defaultTermsText = isTax
+            ? `1. This is an official GST Tax Invoice issued against consultancy services (${formatINR(totalExcl)} + GST ${formatINR(totalGst)} = ${formatINR(totalIncl)}).\n` +
+              `2. Payments verified to date: ${formatINR(paidIncl)}. Balance payable: ${formatINR(remainingIncl)}.\n` +
+              `3. Funding approval and disbursement are subject to lender appraisal, scheme rules, and required documentation.\n` +
+              `4. Subject to Ghaziabad / Noida, Uttar Pradesh jurisdiction.`
+            : `1. This proforma invoice is issued for payment request purposes only and is not a tax invoice.\n` +
+              `2. The total consultancy fee is ${formatINR(totalExcl)} plus GST @ ${avgGstPct}% (${formatINR(totalGst)}), aggregating to ${formatINR(totalIncl)}.\n` +
+              (tokenIncl > 0
+                ? `3. Token advance of ${formatINR(tokenIncl)} (incl. GST) applies as Term 1; balance payable in Term 2 is ${formatINR(Math.max(0, totalIncl - tokenIncl))}, including GST.\n`
+                : `3. Full payment of ${formatINR(totalIncl)} is payable as per agreed payment schedule.\n`) +
+              `4. Funding approval and disbursement are subject to lender appraisal, scheme rules and required documents; no approval is guaranteed.\n` +
+              `5. Government fees, statutory charges and third-party expenses, if any, are extra unless agreed in writing.`;
+
+          return (
+            <div className="space-y-5 text-xs">
+              <div className="rounded-xl border border-slate-200 bg-white p-6 space-y-4 print:border-none print:p-0">
+                {/* Header */}
+                <div className="flex items-start justify-between border-b border-slate-300 pb-4">
+                  <div>
+                    <div className="text-sm font-extrabold text-navy-900 uppercase tracking-tight">{companyInfo.companyName}</div>
+                    <div className="text-[11px] text-slate-500 max-w-sm mt-1 whitespace-pre-line">{companyInfo.address}</div>
+                    {isTax && companyInfo.gstin && (
+                      <div className="text-[11px] text-slate-600 mt-0.5 font-medium">GSTIN: {companyInfo.gstin}</div>
+                    )}
+                  </div>
+                  <BrandLogo darkBg={false} />
+                </div>
+
+                {/* Centered Title */}
+                <div className="text-center pt-1">
+                  <div className="text-lg font-extrabold tracking-wide text-[#0B6B82] uppercase">
+                    {viewInvoice.invoiceType || 'PROFORMA INVOICE'}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {numPrefix} {viewInvoice.invoiceNumber}
                   </div>
                 </div>
+
+                {/* Grey Meta Band */}
+                <div className="grid grid-cols-2 rounded border border-slate-200 bg-slate-50 px-3 py-2 text-[11px]">
+                  <div className="flex items-center gap-6">
+                    <span className="text-slate-500 uppercase">ISSUE DATE</span>
+                    <strong className="text-slate-900">{formatISTDate(viewInvoice.issueDate)}</strong>
+                  </div>
+                  <div className="flex items-center justify-end gap-6">
+                    <span className="text-slate-500 uppercase">{isTax ? 'DUE DATE' : 'VALID UNTIL'}</span>
+                    <strong className="text-slate-900">{formatISTDate(viewInvoice.dueDate)}</strong>
+                  </div>
+                </div>
+
+                {/* Clean BILLING TO (No Address, No Aadhaar, No PAN, No Employee Ownership / Schemes) */}
+                <div className="space-y-0.5 pt-1">
+                  <div className="text-[11px] font-bold text-[#0B6B82] uppercase mb-1">BILLING TO</div>
+                  <div className="text-xs font-extrabold text-slate-900 uppercase">{viewInvoice.clientName}</div>
+                  {viewInvoice.clientContactPerson && (
+                    <div className="text-[11px] text-slate-700">Represented by: {viewInvoice.clientContactPerson.toUpperCase()}</div>
+                  )}
+                  {viewInvoice.clientGstin && (
+                    <div className="text-[11px] text-slate-700">GSTIN: <span className="font-mono">{viewInvoice.clientGstin.toUpperCase()}</span></div>
+                  )}
+                </div>
+
+                {/* CONSULTANCY & PROFESSIONAL SERVICE CHARGES */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-[#0B6B82] uppercase">CONSULTANCY & PROFESSIONAL SERVICE CHARGES</div>
+                  <div className="overflow-x-auto border border-slate-200 rounded">
+                    <table className="w-full text-[11px]">
+                      <thead className="bg-[#0B6B82] text-white">
+                        <tr>
+                          <th className="px-3 py-2 text-left font-bold">DESCRIPTION</th>
+                          <th className="px-2 py-2 text-right font-bold">QTY</th>
+                          <th className="px-3 py-2 text-right font-bold">RATE</th>
+                          <th className="px-3 py-2 text-right font-bold">GST</th>
+                          <th className="px-3 py-2 text-right font-bold">AMOUNT</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-200">
+                        {itemsArr.map((it, idx) => (
+                          <tr key={idx} className="bg-white">
+                            <td className="px-3 py-2.5 text-slate-800">{it.description}</td>
+                            <td className="px-2 py-2.5 text-right">{it.quantity}</td>
+                            <td className="px-3 py-2.5 text-right font-semibold">{formatINR(it.unitPrice)}</td>
+                            <td className="px-3 py-2.5 text-right text-slate-700">
+                              {formatINR(it.gstAmount)} <span className="text-slate-400">({it.gstPercent ?? 18}%)</span>
+                            </td>
+                            <td className="px-3 py-2.5 text-right font-bold text-slate-900">{formatINR(it.lineTotal)}</td>
+                          </tr>
+                        ))}
+                        {breakdownRows.map((row, rIdx) => (
+                          <tr key={`bd-${rIdx}`} className={row.shaded ? 'bg-slate-50' : 'bg-white'}>
+                            <td colSpan={4} className={`px-3 py-1.5 ${row.bold ? 'font-bold' : ''} ${row.cls}`}>
+                              {row.label}
+                            </td>
+                            <td className={`px-3 py-1.5 text-right ${row.bold ? 'font-bold' : ''} ${row.cls}`}>
+                              {formatINR(row.val)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* SCOPE OF SERVICES */}
                 <div className="space-y-1">
-                  <div className="font-bold text-navy-900 uppercase mb-1">EMPLOYEE OWNERSHIP & SCHEMES</div>
-                  <div><span className="text-slate-500 font-semibold">Client Owner:</span> <strong>{viewInvoice.clientOwnerName || viewInvoice.assignedTo?.fullName || '—'}</strong></div>
-                  <div><span className="text-slate-500 font-semibold">Closed By:</span> <strong>{viewInvoice.closedByName || viewInvoice.closedBy?.fullName || viewInvoice.clientOwnerName || '—'}</strong></div>
-                  {(viewInvoice.schemes?.length > 0 || viewInvoice.schemeName) && (
-                    <div><span className="text-slate-500 font-semibold">Schemes:</span> <strong>{viewInvoice.schemes?.length ? viewInvoice.schemes.join(', ') : viewInvoice.schemeName}</strong></div>
-                  )}
-                  {Array.isArray(viewInvoice.paymentTerms) && viewInvoice.paymentTerms.length > 0 && (
-                    <div className="pt-1.5 mt-1.5 border-t border-slate-200 space-y-0.5">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Payment Schedule</div>
-                      {viewInvoice.paymentTerms.map((t, ti) => (
-                        <div key={ti} className="flex justify-between text-[11px]">
-                          <span>{t.termLabel || `Term ${ti + 1}`} ({t.status || 'Pending'})</span>
-                          <strong>{formatINR(t.amount)}</strong>
-                        </div>
-                      ))}
-                    </div>
-                  )}
+                  <div className="text-[11px] font-bold text-[#0B6B82] uppercase">SCOPE OF SERVICES</div>
+                  <ol className="text-[11px] text-slate-700 space-y-0.5 leading-snug">
+                    <li>1. Project report and financial report preparation.</li>
+                    <li>2. Funding proposal preparation and supporting documentation.</li>
+                    <li>3. Application preparation and submission for suitable funding routes.</li>
+                    <li>4. Coordination and follow-up with relevant financial institutions.</li>
+                    <li>5. Assistance with funding process and disbursement documentation/details.</li>
+                  </ol>
                 </div>
-              </div>
 
-              <div className="overflow-x-auto rounded-lg border border-slate-200">
-                <table className="w-full text-xs">
-                  <thead className="bg-navy-800 text-white">
-                    <tr>
-                      <th className="px-3 py-2 text-left">DESCRIPTION</th>
-                      <th className="px-3 py-2 text-right">QTY</th>
-                      <th className="px-3 py-2 text-right">RATE</th>
-                      <th className="px-3 py-2 text-right">GST</th>
-                      <th className="px-3 py-2 text-right">AMOUNT</th>
-                      <th className="px-3 py-2 text-left">PART PAYMENT TYPE :-</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {viewInvoice.items.map((it, idx) => (
-                      <tr key={idx}>
-                        <td className="px-3 py-2.5 font-medium">{it.description}</td>
-                        <td className="px-3 py-2.5 text-right">{it.quantity}</td>
-                        <td className="px-3 py-2.5 text-right">{formatINR(it.unitPrice)}</td>
-                        <td className="px-3 py-2.5 text-right">{formatINR(it.gstAmount)}</td>
-                        <td className="px-3 py-2.5 text-right font-bold">{formatINR(it.lineTotal)}</td>
-                        <td className="px-3 py-2.5 text-slate-600">
-                          {idx === 0 ? (viewInvoice.partPaymentTypeText || 'Full Payment') : ''}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="flex justify-end">
-                <div className="w-64 rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-1">
-                  <div className="flex justify-between font-bold text-navy-900 text-sm">
-                    <span>Subtotal</span>
-                    <span>{formatINR(viewInvoice.totalAmount)}</span>
+                {/* PAYMENT DETAILS + SCAN TO PAY QR */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-[#0B6B82] uppercase">PAYMENT DETAILS</div>
+                  <div className="flex flex-col sm:flex-row items-start justify-between gap-4">
+                    <table className="w-full sm:max-w-md border border-slate-200 text-[11px] border-collapse">
+                      <tbody className="divide-y divide-slate-200">
+                        {[
+                          ['UPI ID', bankDetails.upiId || 'fundingbridge@idfcbank'],
+                          ['Account Name', bankDetails.accountName],
+                          ['Bank Name', bankDetails.bankName],
+                          ['Account Number', bankDetails.accountNumber],
+                          ['IFSC Code', bankDetails.ifsc],
+                          ['SWIFT Code', bankDetails.swiftCode || 'IDFBINBBMUM'],
+                          ['Branch', bankDetails.branch],
+                        ].map(([k, v]) => (
+                          <tr key={k}>
+                            <td className="bg-slate-50 px-2.5 py-1 font-bold text-slate-700 border-r border-slate-200 w-32">{k}</td>
+                            <td className="px-2.5 py-1 text-slate-800">{v}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {qrDataUrl && (
+                      <div className="flex flex-col items-center shrink-0 pr-2">
+                        <div className="text-[10px] font-bold text-navy-900 uppercase mb-1">SCAN TO PAY</div>
+                        <img src={qrDataUrl} alt="UPI Payment QR" className="h-24 w-24 border border-slate-200 rounded p-0.5 bg-white" />
+                      </div>
+                    )}
                   </div>
-                  <div className="flex justify-between text-emerald-700"><span>Paid</span><span>{formatINR(viewInvoice.paidAmount)}</span></div>
-                  <div className="flex justify-between text-rose-700 font-bold"><span>Balance Due</span><span>{formatINR(viewInvoice.remainingAmount)}</span></div>
+                </div>
+
+                {/* TERMS & CONDITIONS */}
+                <div className="space-y-1">
+                  <div className="text-[11px] font-bold text-[#0B6B82] uppercase">TERMS & CONDITIONS</div>
+                  <pre className="whitespace-pre-wrap font-sans text-[11px] text-slate-600 leading-relaxed">
+                    {viewInvoice.termsAndConditions || defaultTermsText}
+                  </pre>
+                </div>
+
+                {/* Signatory Footer */}
+                <div className="flex items-end justify-between pt-4 border-t border-slate-200 text-[11px]">
+                  <div>
+                    <div className="text-slate-500 mb-5">For {companyInfo.companyName}</div>
+                    <div className="w-32 border-t border-slate-300 pt-1 font-medium text-slate-700">Authorized Signatory</div>
+                  </div>
+                  <div className="text-slate-400">
+                    {isTax ? 'This is a computer-generated tax invoice.' : 'This is a computer-generated proforma invoice.'}
+                  </div>
                 </div>
               </div>
 
-              <div className="rounded-lg border border-slate-200 p-3 space-y-1">
-                <div className="font-bold text-navy-900 uppercase">TERMS & CONDITIONS</div>
-                <pre className="whitespace-pre-wrap font-sans text-[11px] text-slate-600 leading-relaxed">
-                  {viewInvoice.termsAndConditions ||
-                    '1. This Proforma Invoice is issued for payment confirmation purposes only and is not a tax invoice.\n2. The charges mentioned are applicable only to the services specified in this invoice.\n3. The client shall provide the required information and documents for timely execution of the services.\n4. Government fees, statutory charges, and third-party expenses, if any, are payable separately unless specifically mentioned.'}
-                </pre>
-              </div>
-
-              <div className="rounded-lg border border-slate-200 p-3 space-y-0.5 max-w-md">
-                <div className="font-bold text-navy-900 uppercase mb-1">PAYMENT DETAILS</div>
-                <div><strong>Account Name:</strong> {bankDetails.accountName}</div>
-                <div><strong>Bank Name:</strong> {bankDetails.bankName}</div>
-                <div><strong>Account Number:</strong> {bankDetails.accountNumber}</div>
-                <div><strong>IFSC Code:</strong> {bankDetails.ifsc}</div>
-                <div><strong>SWIFT Code:</strong> {bankDetails.swiftCode || 'IDFBINBBMUM'}</div>
-                <div><strong>Branch:</strong> {bankDetails.branch}</div>
-                <div><strong>UPI ID / QR Code:</strong> {bankDetails.upiId || '(if available)'}</div>
-              </div>
-
-              <div className="text-center text-[11px] text-slate-400 pt-2 border-t border-slate-200">
-                This is a computer generated invoice.
+              <div className="flex flex-wrap justify-end gap-2 print:hidden">
+                <button type="button" onClick={() => handleEmailInvoice(viewInvoice)} className="fb-btn-secondary text-xs">
+                  <Mail className="h-4 w-4" /> Email Invoice
+                </button>
+                <button type="button" onClick={() => window.print()} className="fb-btn-secondary text-xs">
+                  <Printer className="h-4 w-4" /> Print Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => downloadBlob(`/invoices/${viewInvoice._id}/pdf`, `${viewInvoice.invoiceNumber.replace(/[\\/]+/g, '-')}.pdf`)}
+                  className="fb-btn-primary text-xs"
+                >
+                  <Download className="h-4 w-4" /> Download A4 PDF
+                </button>
               </div>
             </div>
-
-            <div className="flex flex-wrap justify-end gap-2 print:hidden">
-              <button type="button" onClick={() => handleEmailInvoice(viewInvoice)} className="fb-btn-secondary text-xs">
-                <Mail className="h-4 w-4" /> Email Invoice
-              </button>
-              <button type="button" onClick={() => window.print()} className="fb-btn-secondary text-xs">
-                <Printer className="h-4 w-4" /> Print Invoice
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadBlob(`/invoices/${viewInvoice._id}/pdf`, `${viewInvoice.invoiceNumber.replace(/[\\/]+/g, '-')}.pdf`)}
-                className="fb-btn-primary text-xs"
-              >
-                <Download className="h-4 w-4" /> Download A4 PDF
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       <ConfirmDialog
