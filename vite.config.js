@@ -7,11 +7,14 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: process.env.VITE_API_PROXY || 'http://127.0.0.1:5001',
+        target: process.env.VITE_API_PROXY || 'https://apicrm.fundingbridge.co.in',
         changeOrigin: true,
+        secure: true,
       },
       '/socket.io': {
-        target: process.env.VITE_API_PROXY || 'http://127.0.0.1:5001',
+        target: process.env.VITE_API_PROXY || 'https://apicrm.fundingbridge.co.in',
+        changeOrigin: true,
+        secure: true,
         ws: true,
       },
     },
