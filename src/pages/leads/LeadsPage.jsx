@@ -78,8 +78,9 @@ export default function LeadsPage() {
   const [excelOpen, setExcelOpen] = useState(false);
   const [excelFile, setExcelFile] = useState(null);
   const [previewData, setPreviewData] = useState(null);
-  const [distMode, setDistMode] = useState('equal_distribution');
+  const [distMode, setDistMode] = useState('all_employees');
   const [selectedEmpIds, setSelectedEmpIds] = useState([]);
+  const [sheetScope, setSheetScope] = useState('all');
   const [importHistorical, setImportHistorical] = useState(false);
   const [importResult, setImportResult] = useState(null);
   const [importing, setImporting] = useState(false);
@@ -137,7 +138,16 @@ export default function LeadsPage() {
   useEffect(() => {
     api.get('/leads/statuses').then((r) => setStatusConfigs(r.data.data || [])).catch(() => {});
     api.get('/services').then((r) => setServices(r.data.data || [])).catch(() => {});
-    api.get('/employees').then((r) => setEmployees(r.data.data || [])).catch(() => {});
+    api
+      .get('/employees')
+      .then((r) => {
+        const list = r.data.data || [];
+        setEmployees(list);
+        const activeSales = list.filter((e) => e.status === 'active' && e.role === 'SALES_EXECUTIVE');
+        const defaultTargets = activeSales.length > 0 ? activeSales : list.filter((e) => e.status === 'active');
+        setSelectedEmpIds(defaultTargets.map((e) => e._id));
+      })
+      .catch(() => {});
   }, []);
 
   const loadImportHistory = async () => {
@@ -313,13 +323,14 @@ export default function LeadsPage() {
     fetchLeads(pagination.page);
   };
 
-  const handleExcelPreview = async (file, histFlag = importHistorical) => {
+  const handleExcelPreview = async (file, histFlag = importHistorical, scopeFlag = sheetScope) => {
     if (!file) return;
     setExcelFile(file);
     setImportResult(null);
     const form = new FormData();
     form.append('file', file);
     form.append('importHistoricalStatusRemarks', String(histFlag));
+    form.append('sheetScope', scopeFlag);
     try {
       const res = await api.post('/leads/excel/preview', form);
       setPreviewData(res.data.data);
@@ -338,9 +349,12 @@ export default function LeadsPage() {
       form.append('employeeIds', JSON.stringify(selectedEmpIds));
       form.append('skipDuplicates', 'true');
       form.append('importHistoricalStatusRemarks', String(importHistorical));
+      form.append('sheetScope', sheetScope);
       const res = await api.post('/leads/excel/import', form);
       setImportResult(res.data.data);
       fetchLeads(1);
+    } catch (err) {
+      setPreviewData((prev) => ({ ...(prev || {}), error: err.response?.data?.message || 'Failed to import Excel' }));
     } finally {
       setImporting(false);
     }
@@ -1105,43 +1119,71 @@ export default function LeadsPage() {
       </Modal>
 
       {/* Excel Bulk Import Modal */}
-      <Modal open={excelOpen} onClose={() => setExcelOpen(false)} title="Excel Bulk Lead Import (11-Column Template)" maxWidth="max-w-4xl">
+      <Modal open={excelOpen} onClose={() => setExcelOpen(false)} title="Excel Bulk Lead Import (11-Column & Meta FB/IG Templates)" maxWidth="max-w-4xl">
         <div className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-navy-50 border border-hairline p-3">
-            <div className="text-xs text-ink-primary">
-              Download the exact 11-column template (<strong>Date, Client Name, Contact No., Email, Company Name, Address, Alloted To, Status, Remarks, Remarks II, Remarks III</strong>).
+            <div className="text-xs text-ink-primary space-y-0.5">
+              <div>
+                <strong>11-Column Template:</strong> Date, Client Name, Contact No., Email, Company Name, Address, Alloted To, Status, Remarks...
+              </div>
+              <div>
+                <strong>Meta (FB/IG) Template:</strong> platform, phone_number, full_name, email, state (+ optional funding/turnover/company_name)
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => downloadBlob('/leads/excel/template', 'fundingbridge-leads-template.xlsx')}
-              className="fb-btn-secondary text-xs py-1.5"
-            >
-              <Download className="h-3.5 w-3.5" /> Download 11-Col Template
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => downloadBlob('/leads/excel/template?template=11col', 'fundingbridge-leads-template.xlsx')}
+                className="fb-btn-secondary text-xs py-1.5"
+              >
+                <Download className="h-3.5 w-3.5" /> 11-Col Template
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadBlob('/leads/excel/template?template=meta', 'fundingbridge-meta-leads-template.xlsx')}
+                className="fb-btn-secondary text-xs py-1.5"
+              >
+                <Download className="h-3.5 w-3.5" /> Meta (FB/IG) Template
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex-1 min-w-[240px]">
-              <label className="fb-label">Upload Excel File (.xlsx / .xls)</label>
+              <label className="fb-label">Upload Excel / CSV File (.xlsx, .xls, .csv)</label>
               <input
                 type="file"
-                accept=".xlsx,.xls"
-                onChange={(e) => e.target.files?.[0] && handleExcelPreview(e.target.files[0], importHistorical)}
+                accept=".xlsx,.xls,.csv"
+                onChange={(e) => e.target.files?.[0] && handleExcelPreview(e.target.files[0], importHistorical, sheetScope)}
                 className="fb-input"
               />
             </div>
-            <label className="inline-flex items-center gap-2 text-xs text-ink-primary pt-5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={importHistorical}
-                onChange={(e) => {
-                  const val = e.target.checked;
-                  setImportHistorical(val);
-                  if (excelFile) handleExcelPreview(excelFile, val);
-                }}
-              />
-              Import Status & Remarks from file (uncheck for blank new leads)
-            </label>
+            <div className="flex flex-wrap items-center gap-4 pt-5">
+              <label className="inline-flex items-center gap-2 text-xs text-ink-primary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={sheetScope === 'all'}
+                  onChange={(e) => {
+                    const nextScope = e.target.checked ? 'all' : 'first';
+                    setSheetScope(nextScope);
+                    if (excelFile) handleExcelPreview(excelFile, importHistorical, nextScope);
+                  }}
+                />
+                Import All Sheets in Workbook
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs text-ink-primary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={importHistorical}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    setImportHistorical(val);
+                    if (excelFile) handleExcelPreview(excelFile, val, sheetScope);
+                  }}
+                />
+                Import Status & Remarks
+              </label>
+            </div>
           </div>
 
           {previewData?.error && (
@@ -1150,6 +1192,17 @@ export default function LeadsPage() {
 
           {previewData?.summary && (
             <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 font-semibold text-ink-primary">
+                  Detected: {previewData.templateType === 'meta' ? 'Meta (FB/IG) Lead Ads Template' : '11-Column Reference Template'} · {previewData.summary.sheetCount || 1} sheet(s)
+                </span>
+                {previewData.sheets?.length > 1 && (
+                  <span className="truncate max-w-md">
+                    Sheets: {previewData.sheets.map((s) => `${s.name} (${s.rowCount})`).join(', ')}
+                  </span>
+                )}
+              </div>
+
               <div className="grid grid-cols-4 gap-2 text-center">
                 <div className="rounded-xl bg-slate-100 p-2.5">
                   <div className="text-lg font-bold text-ink-primary">{previewData.summary.totalRows}</div>
@@ -1171,9 +1224,9 @@ export default function LeadsPage() {
 
               {(previewData.invalidRows.length > 0 || previewData.duplicateRows.length > 0) && (
                 <div className="max-h-32 overflow-y-auto rounded-lg border border-hairline p-2 text-xs space-y-1">
-                  {[...previewData.invalidRows, ...previewData.duplicateRows].slice(0, 50).map((r) => (
-                    <div key={r.rowNumber} className="text-rose-700">
-                      Row {r.rowNumber} ({r.clientName || r.mobile || 'Empty'}): {r.errors.join(', ')}
+                  {[...previewData.invalidRows, ...previewData.duplicateRows].slice(0, 50).map((r, idx) => (
+                    <div key={`${r.sheetName || 's'}-${r.rowNumber}-${idx}`} className="text-rose-700">
+                      {r.sheetName ? `[${r.sheetName}] ` : ''}Row {r.rowNumber} ({r.clientName || r.mobile || 'Empty'}): {r.errors.join(', ')}
                     </div>
                   ))}
                 </div>
@@ -1185,27 +1238,27 @@ export default function LeadsPage() {
                   <table className="min-w-full divide-y divide-hairline">
                     <thead className="bg-slate-50 sticky top-0">
                       <tr>
-                        <th className="px-2 py-1.5 text-left">Date</th>
+                        {previewData.sheets?.length > 1 && <th className="px-2 py-1.5 text-left">Sheet</th>}
+                        <th className="px-2 py-1.5 text-left">Source</th>
                         <th className="px-2 py-1.5 text-left">Client Name</th>
                         <th className="px-2 py-1.5 text-left">Contact No.</th>
                         <th className="px-2 py-1.5 text-left">Email</th>
-                        <th className="px-2 py-1.5 text-left">Company</th>
-                        <th className="px-2 py-1.5 text-left">Address</th>
-                        <th className="px-2 py-1.5 text-left">Alloted To</th>
-                        <th className="px-2 py-1.5 text-left">Status</th>
+                        <th className="px-2 py-1.5 text-left">Company / Turnover</th>
+                        <th className="px-2 py-1.5 text-left">State / Address</th>
+                        <th className="px-2 py-1.5 text-left">Funding Req</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-hairline">
-                      {previewData.validRows.slice(0, 10).map((r) => (
-                        <tr key={r.rowNumber}>
-                          <td className="px-2 py-1">{r.dateLabel}</td>
+                      {previewData.validRows.slice(0, 15).map((r, idx) => (
+                        <tr key={`${r.sheetName || 's'}-${r.rowNumber}-${idx}`}>
+                          {previewData.sheets?.length > 1 && <td className="px-2 py-1 text-ink-secondary">{r.sheetName}</td>}
+                          <td className="px-2 py-1">{r.leadSource || 'Excel Import'}</td>
                           <td className="px-2 py-1 font-semibold">{r.clientName}</td>
                           <td className="px-2 py-1 font-mono">{r.contactNo}</td>
                           <td className="px-2 py-1">{r.email || '—'}</td>
-                          <td className="px-2 py-1">{r.companyName || '—'}</td>
-                          <td className="px-2 py-1">{r.address || '—'}</td>
-                          <td className="px-2 py-1">{r.allottedToName || 'Auto'}</td>
-                          <td className="px-2 py-1">{r.status || '(Blank)'}</td>
+                          <td className="px-2 py-1">{r.companyName || r.turnoverLabel || '—'}</td>
+                          <td className="px-2 py-1">{r.address || r.state || '—'}</td>
+                          <td className="px-2 py-1">{r.fundingLabel || (r.requiredFundingAmount > 0 ? `₹${r.requiredFundingAmount.toLocaleString('en-IN')}` : '—')}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -1217,27 +1270,79 @@ export default function LeadsPage() {
                 <div>
                   <label className="fb-label">Assignment Mode</label>
                   <select value={distMode} onChange={(e) => setDistMode(e.target.value)} className="fb-input">
+                    <option value="all_employees">Distribute Equally Among All Active Employees</option>
                     <option value="equal_distribution">Distribute Equally Among Selected Employees</option>
                     <option value="single">Assign All to Single Employee</option>
                     <option value="from_sheet">Use &quot;Alloted To&quot; Column from Sheet</option>
                     <option value="unassigned">Leave Unassigned</option>
                   </select>
+                  {distMode === 'all_employees' && (
+                    <p className="mt-1 text-[11px] text-ink-secondary">
+                      Automatically splits uploaded leads round-robin across all active Sales Executives.
+                    </p>
+                  )}
                 </div>
                 {['equal_distribution', 'single'].includes(distMode) && (
                   <div>
-                    <label className="fb-label">Select Employees</label>
-                    <select
-                      multiple
-                      value={selectedEmpIds}
-                      onChange={(e) => setSelectedEmpIds(Array.from(e.target.selectedOptions, (o) => o.value))}
-                      className="fb-input h-24"
-                    >
-                      {employees.map((emp) => (
-                        <option key={emp._id} value={emp._id}>
-                          {emp.fullName} ({emp.role})
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="fb-label mb-0">
+                        {distMode === 'single' ? 'Select Employee' : `Select Employees (${selectedEmpIds.length} selected)`}
+                      </label>
+                      {distMode === 'equal_distribution' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSelectedEmpIds(
+                              selectedEmpIds.length === employees.filter((e) => e.status === 'active').length
+                                ? []
+                                : employees.filter((e) => e.status === 'active').map((e) => e._id)
+                            )
+                          }
+                          className="text-[11px] font-semibold text-navy-700 hover:underline"
+                        >
+                          {selectedEmpIds.length === employees.filter((e) => e.status === 'active').length ? 'Clear' : 'Select All'}
+                        </button>
+                      )}
+                    </div>
+                    {distMode === 'single' ? (
+                      <select
+                        value={selectedEmpIds[0] || ''}
+                        onChange={(e) => setSelectedEmpIds(e.target.value ? [e.target.value] : [])}
+                        className="fb-input"
+                      >
+                        <option value="">-- Choose Employee --</option>
+                        {employees
+                          .filter((emp) => emp.status === 'active')
+                          .map((emp) => (
+                            <option key={emp._id} value={emp._id}>
+                              {emp.fullName} ({emp.role})
+                            </option>
+                          ))}
+                      </select>
+                    ) : (
+                      <div className="max-h-28 overflow-y-auto rounded-lg border border-hairline p-2 space-y-1 bg-white">
+                        {employees
+                          .filter((emp) => emp.status === 'active')
+                          .map((emp) => {
+                            const checked = selectedEmpIds.includes(emp._id);
+                            return (
+                              <label key={emp._id} className="flex items-center gap-2 text-xs text-ink-primary cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={() =>
+                                    setSelectedEmpIds((prev) =>
+                                      prev.includes(emp._id) ? prev.filter((id) => id !== emp._id) : [...prev, emp._id]
+                                    )
+                                  }
+                                />
+                                <span>{emp.fullName}</span>
+                                <span className="text-[10px] text-ink-secondary">({emp.role})</span>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -1245,11 +1350,18 @@ export default function LeadsPage() {
           )}
 
           {importResult && (
-            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>
-                Successfully imported <strong>{importResult.importedCount}</strong> leads (Batch {importResult.history.batchCode}).
-              </span>
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-800 space-y-1">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  Successfully imported <strong>{importResult.importedCount}</strong> leads (Batch {importResult.history.batchCode}).
+                </span>
+              </div>
+              {Array.isArray(importResult.distributionSummary) && importResult.distributionSummary.length > 0 && (
+                <div className="pl-6 text-[11px] text-emerald-700">
+                  Distribution: {importResult.distributionSummary.map((d) => `${d.fullName}: ${d.assignedCount}`).join(' · ')}
+                </div>
+              )}
             </div>
           )}
 
