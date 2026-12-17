@@ -28,6 +28,7 @@ export default function InvoicesPage() {
     swiftCode: 'IDFBINBBMUM',
     branch: 'GHAZIABAD - INDIRAPURAM 2 BRANCH',
     upiId: '',
+    razorpayPaymentLink: 'https://razorpay.me/@fundingbridgebusinesssolution',
   });
   const [companyInfo, setCompanyInfo] = useState({
     companyName: 'FUNDING BRIDGE BUSINESS SOLUTIONS PVT. LTD.',
@@ -89,9 +90,16 @@ export default function InvoicesPage() {
       .get('/settings/public-config')
       .then((r) => {
         const cp = r.data.data?.settings?.companyProfile;
+        const ps = r.data.data?.settings?.paymentSettings;
         if (cp) {
           setCompanyInfo({ companyName: cp.companyName, address: cp.address, gstin: cp.gstin || '' });
-          if (cp.bankDetails) setBankDetails((b) => ({ ...b, ...cp.bankDetails }));
+          setBankDetails((b) => ({
+            ...b,
+            ...(cp.bankDetails || {}),
+            ...(ps?.razorpayPaymentLink ? { razorpayPaymentLink: ps.razorpayPaymentLink } : {}),
+          }));
+        } else if (ps?.razorpayPaymentLink) {
+          setBankDetails((b) => ({ ...b, razorpayPaymentLink: ps.razorpayPaymentLink }));
         }
       })
       .catch(() => {});
@@ -634,6 +642,7 @@ export default function InvoicesPage() {
                     <table className="w-full sm:max-w-md border border-slate-200 text-[11px] border-collapse">
                       <tbody className="divide-y divide-slate-200">
                         {[
+                          ['Pay Online (Razorpay)', bankDetails.razorpayPaymentLink || 'https://razorpay.me/@fundingbridgebusinesssolution'],
                           ['UPI ID', bankDetails.upiId || 'fundingbridge@idfcbank'],
                           ['Account Name', bankDetails.accountName],
                           ['Bank Name', bankDetails.bankName],
@@ -643,8 +652,16 @@ export default function InvoicesPage() {
                           ['Branch', bankDetails.branch],
                         ].map(([k, v]) => (
                           <tr key={k}>
-                            <td className="bg-slate-50 px-2.5 py-1 font-bold text-slate-700 border-r border-slate-200 w-32">{k}</td>
-                            <td className="px-2.5 py-1 text-slate-800">{v}</td>
+                            <td className="bg-slate-50 px-2.5 py-1 font-bold text-slate-700 border-r border-slate-200 w-36">{k}</td>
+                            <td className="px-2.5 py-1 text-slate-800">
+                              {k === 'Pay Online (Razorpay)' ? (
+                                <a href={v} target="_blank" rel="noreferrer" className="text-[#0B6B82] font-semibold hover:underline break-all">
+                                  {v}
+                                </a>
+                              ) : (
+                                v
+                              )}
+                            </td>
                           </tr>
                         ))}
                       </tbody>

@@ -205,6 +205,38 @@ export default function SettingsPage() {
                 className="fb-input"
               />
             </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="fb-label">Official Razorpay Payment Link</label>
+              <input
+                type="url"
+                disabled={!isSuperAdmin}
+                value={settings.paymentSettings?.razorpayPaymentLink || 'https://razorpay.me/@fundingbridgebusinesssolution'}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    paymentSettings: { ...settings.paymentSettings, razorpayPaymentLink: e.target.value },
+                  })
+                }
+                className="fb-input font-mono text-xs"
+                placeholder="https://razorpay.me/@fundingbridgebusinesssolution"
+              />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3">
+              <label className="fb-label">Custom Client Payment Greeting Template (Optional)</label>
+              <textarea
+                rows={3}
+                disabled={!isSuperAdmin}
+                value={settings.paymentSettings?.paymentGreetingTemplate || ''}
+                onChange={(e) =>
+                  setSettings({
+                    ...settings,
+                    paymentSettings: { ...settings.paymentSettings, paymentGreetingTemplate: e.target.value },
+                  })
+                }
+                className="fb-input text-xs"
+                placeholder="Leave blank to use default FundingBridge greeting. Placeholders: {{clientName}}, {{amount}}, {{description}}, {{requestId}}, {{paymentLink}}, {{employeeName}}"
+              />
+            </div>
           </div>
           <div>
             <label className="fb-label">Proforma Invoice Terms & Conditions</label>
