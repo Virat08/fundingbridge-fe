@@ -26,6 +26,8 @@ export default function VerificationQueuePage() {
   const [form, setForm] = useState({
     applicationId: preselectedAppId,
     amount: '',
+    withGst: true,
+    gstPercent: 18,
     paymentMode: 'NEFT',
     transactionReference: '',
     employeeNotes: '',
@@ -63,6 +65,8 @@ export default function VerificationQueuePage() {
       const fd = new FormData();
       fd.append('applicationId', form.applicationId);
       fd.append('amount', form.amount);
+      fd.append('withGst', form.withGst ? 'true' : 'false');
+      fd.append('gstPercent', form.withGst ? String(form.gstPercent ?? 18) : '0');
       fd.append('paymentMode', form.paymentMode);
       fd.append('transactionReference', form.transactionReference);
       fd.append('employeeNotes', form.employeeNotes);
@@ -70,7 +74,7 @@ export default function VerificationQueuePage() {
       await api.post('/verification-queue', fd);
       setSubmitOpen(false);
       setProofFile(null);
-      setForm({ applicationId: '', amount: '', paymentMode: 'NEFT', transactionReference: '', employeeNotes: '' });
+      setForm({ applicationId: '', amount: '', withGst: true, gstPercent: 18, paymentMode: 'NEFT', transactionReference: '', employeeNotes: '' });
       load();
     } catch (e2) {
       setErr(e2.response?.data?.message || 'Failed to submit payment proof');
@@ -106,7 +110,18 @@ export default function VerificationQueuePage() {
       label: 'Payment Proof',
       render: (r) => (
         <div className="text-xs">
-          <div className="font-bold text-navy-900">{formatINR(r.amount)} · {r.paymentMode}</div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-bold text-navy-900">{formatINR(r.amount)} · {r.paymentMode}</span>
+            <span
+              className={`inline-flex items-center rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                r.withGst === false
+                  ? 'bg-slate-100 text-slate-600'
+                  : 'bg-sky-50 text-[#0B6B82]'
+              }`}
+            >
+              {r.withGst === false ? 'Without GST' : `With GST (${r.gstPercent ?? 18}%)`}
+            </span>
+          </div>
           <div className="text-slate-500">Ref: {r.transactionReference || '—'}</div>
           {r.proofDocument && (
             <button
@@ -131,7 +146,7 @@ export default function VerificationQueuePage() {
       align: 'right',
       render: (r) => (
         <div className="inline-flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-          {canApprove && r.status !== 'Approved' ? (
+          {canApprove && ['Pending Verification', 'Additional Proof Required'].includes(r.status) ? (
             <>
               <button
                 type="button"
@@ -155,9 +170,18 @@ export default function VerificationQueuePage() {
                 <XCircle className="h-3.5 w-3.5" /> Reject
               </button>
             </>
+          ) : ['Rejected', 'Cancelled'].includes(r.status) ? (
+            <div className="inline-flex flex-col items-end gap-0.5 text-right">
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">
+                Cancelled
+              </span>
+              <span className="text-[11px] text-slate-400">
+                {r.adminRemarks || r.reviewedBy?.fullName || 'Finalized'}
+              </span>
+            </div>
           ) : (
             <span className="text-xs text-slate-500">
-              {r.adminRemarks || (r.status === 'Pending Verification' ? 'Awaiting Admin' : r.reviewedBy?.fullName || 'Reviewed')}
+              {r.adminRemarks || (['Pending Verification', 'Additional Proof Required'].includes(r.status) ? 'Awaiting Admin' : r.reviewedBy?.fullName || 'Reviewed')}
             </span>
           )}
         </div>
@@ -208,6 +232,7 @@ export default function VerificationQueuePage() {
               <option value="Pending Verification">Pending Verification</option>
               <option value="Approved">Approved</option>
               <option value="Rejected">Rejected</option>
+              <option value="Cancelled">Cancelled</option>
               <option value="Additional Proof Required">Additional Proof Required</option>
             </select>
           </div>
@@ -247,6 +272,64 @@ export default function VerificationQueuePage() {
                 {['UPI', 'NEFT', 'RTGS', 'IMPS', 'Bank Transfer', 'Cheque', 'Card'].map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             </div>
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="fb-label mb-0">Client Payment GST Type *</span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, withGst: true, gstPercent: f.gstPercent || 18 }))}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    form.withGst ? 'bg-navy-800 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                  }`}
+                >
+                  With GST
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, withGst: false, gstPercent: 0 }))}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    !form.withGst ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                  }`}
+                >
+                  Without GST (0%)
+                </button>
+              </div>
+            </div>
+            {form.withGst ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <label className="inline-flex items-center gap-1.5">
+                  GST Rate %:
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={form.gstPercent}
+                    onChange={(e) => setForm((f) => ({ ...f, gstPercent: Number(e.target.value || 0) }))}
+                    className="fb-input py-0.5 px-2 text-xs w-16 bg-white"
+                  />
+                </label>
+                {Number(form.amount || 0) > 0 && (
+                  <span>
+                    Excl. GST:{' '}
+                    <strong>
+                      {formatINR(Number(form.amount) / (1 + Number(form.gstPercent || 0) / 100))}
+                    </strong>{' '}
+                    · GST:{' '}
+                    <strong>
+                      {formatINR(
+                        Number(form.amount) - Number(form.amount) / (1 + Number(form.gstPercent || 0) / 100)
+                      )}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="text-[11px] text-amber-800 font-medium">
+                Recorded as <strong>Without GST (0%)</strong> — full amount treated without GST deduction.
+              </div>
+            )}
           </div>
           <div><label className="fb-label">UTR / Transaction Reference *</label><input required value={form.transactionReference} onChange={(e) => setForm({ ...form, transactionReference: e.target.value })} className="fb-input" placeholder="e.g. HDFCN20261208001" /></div>
           <div><label className="fb-label">Attach Receipt / Screenshot (PDF, JPG, PNG)</label><input type="file" onChange={(e) => setProofFile(e.target.files?.[0])} className="fb-input" /></div>

@@ -245,13 +245,17 @@ export default function CreateApplicationPage() {
 
     const rows = terms.map((t) => {
       const svc = services.find((s) => s._id === t.serviceId);
-      const rate = Number(svc?.gstPercent ?? gstPercent);
+      const rate = gstMode === 'none' ? 0 : Number(svc?.gstPercent ?? gstPercent);
       const entered = Number(t.amount || 0);
       let excl = 0;
       let gst = 0;
       let incl = 0;
 
-      if (gstMode === 'inclusive') {
+      if (gstMode === 'none') {
+        excl = round2(entered);
+        gst = 0;
+        incl = excl;
+      } else if (gstMode === 'inclusive') {
         incl = round2(entered);
         excl = rate > 0 ? round2(incl / (1 + rate / 100)) : incl;
         gst = round2(incl - excl);
@@ -273,7 +277,8 @@ export default function CreateApplicationPage() {
     );
     const servicesTotalIncl = selectedServices.reduce((s, it) => {
       const base = Number(it.unitPrice || 0) * Number(it.quantity || 1);
-      return round2(s + base * (1 + Number(it.gstPercent ?? gstPercent) / 100));
+      const r = gstMode === 'none' ? 0 : Number(it.gstPercent ?? gstPercent);
+      return round2(s + base * (1 + r / 100));
     }, 0);
     const servicesDeductionSum = selectedServices.reduce((s, it) => s + Number(it.serviceDeduction || 0), 0);
 
@@ -323,7 +328,8 @@ export default function CreateApplicationPage() {
 
     const newSumIncl = nextList.reduce((s, it) => {
       const base = Number(it.unitPrice || 0) * Number(it.quantity || 1);
-      return round2(s + base * (1 + Number(it.gstPercent ?? gstPercent) / 100));
+      const r = gstMode === 'none' ? 0 : Number(it.gstPercent ?? gstPercent);
+      return round2(s + base * (1 + r / 100));
     }, 0);
     if (newSumIncl > 0) setApplicationAmount(String(newSumIncl));
     setTerms((prev) =>
@@ -361,7 +367,7 @@ export default function CreateApplicationPage() {
         applicationDate,
         agreedAmount: calc.targetTotal,
         gstMode,
-        gstPercent: Number(gstPercent),
+        gstPercent: gstMode === 'none' ? 0 : Number(gstPercent),
         initialPaymentAmount: Number(initialPaymentReceived || 0),
         assignedTo: clientOwnerId || undefined,
         closeByEmployee: closeByEmployeeId || null,
@@ -395,6 +401,8 @@ export default function CreateApplicationPage() {
           const fd = new FormData();
           fd.append('applicationId', createdApp._id);
           fd.append('amount', String(calc.rows[i].incl || 1));
+          fd.append('withGst', gstMode === 'none' ? 'false' : 'true');
+          fd.append('gstPercent', gstMode === 'none' ? '0' : String(calc.rows[i].rate ?? gstPercent));
           fd.append('paymentMode', 'Bank Transfer');
           fd.append('transactionReference', `${terms[i].termLabel}-PROOF`);
           fd.append('employeeNotes', `Uploaded during application creation for ${terms[i].termLabel}`);
@@ -693,8 +701,9 @@ export default function CreateApplicationPage() {
                   onChange={(e) => setGstMode(e.target.value)}
                   className="rounded border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-navy-900"
                 >
-                  <option value="inclusive">GST Inclusive (No double-GST)</option>
-                  <option value="exclusive">GST Exclusive (+{gstPercent}% added)</option>
+                  <option value="inclusive">With GST (Inclusive)</option>
+                  <option value="exclusive">With GST (Exclusive +{gstPercent}%)</option>
+                  <option value="none">Without GST (0% - No GST)</option>
                 </select>
               </label>
             </div>

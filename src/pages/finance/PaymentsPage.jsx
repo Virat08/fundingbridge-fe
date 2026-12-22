@@ -18,6 +18,8 @@ export default function PaymentsPage() {
   const [form, setForm] = useState({
     invoiceId: '',
     amountReceived: '',
+    withGst: true,
+    gstPercent: 18,
     paymentMode: 'NEFT',
     transactionReference: '',
     notes: '',
@@ -47,9 +49,13 @@ export default function PaymentsPage() {
     e.preventDefault();
     setError('');
     try {
-      await api.post('/payments', form);
+      await api.post('/payments', {
+        ...form,
+        withGst: form.withGst,
+        gstPercent: form.withGst ? Number(form.gstPercent ?? 18) : 0,
+      });
       setOpen(false);
-      setForm({ invoiceId: '', amountReceived: '', paymentMode: 'NEFT', transactionReference: '', notes: '', confirmVerification: false });
+      setForm({ invoiceId: '', amountReceived: '', withGst: true, gstPercent: 18, paymentMode: 'NEFT', transactionReference: '', notes: '', confirmVerification: false });
       load();
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to record payment');
@@ -120,7 +126,12 @@ export default function PaymentsPage() {
                     <div className="font-semibold text-navy-900">{p.clientName}</div>
                     <div className="text-xs text-slate-500">{p.invoiceNumber}</div>
                   </td>
-                  <td className="px-4 py-3 font-bold text-emerald-700">{formatINR(p.amountReceived)}</td>
+                  <td className="px-4 py-3">
+                    <div className="font-bold text-emerald-700">{formatINR(p.amountReceived)}</div>
+                    <div className="text-[11px] text-slate-500">
+                      {p.withGst === false ? 'Without GST (0%)' : `With GST (${p.gstPercent ?? 18}% · ${formatINR(p.gstAmount || 0)})`}
+                    </div>
+                  </td>
                   <td className="px-4 py-3 text-xs">{formatINR(p.remainingAmount)}</td>
                   <td className="px-4 py-3 text-xs">
                     <div>{p.paymentMode}</div>
@@ -166,6 +177,65 @@ export default function PaymentsPage() {
           <div>
             <label className="fb-label">Amount Received (INR) *</label>
             <input type="number" step="0.01" required value={form.amountReceived} onChange={(e) => setForm({ ...form, amountReceived: e.target.value })} className="fb-input" />
+          </div>
+          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="fb-label mb-0">Client Payment GST Type *</span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, withGst: true, gstPercent: f.gstPercent || 18 }))}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    form.withGst ? 'bg-navy-800 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                  }`}
+                >
+                  With GST
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForm((f) => ({ ...f, withGst: false, gstPercent: 0 }))}
+                  className={`rounded-md px-2.5 py-1 transition ${
+                    !form.withGst ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                  }`}
+                >
+                  Without GST (0%)
+                </button>
+              </div>
+            </div>
+            {form.withGst ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600">
+                <label className="inline-flex items-center gap-1.5">
+                  GST Rate %:
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={form.gstPercent}
+                    onChange={(e) => setForm((f) => ({ ...f, gstPercent: Number(e.target.value || 0) }))}
+                    className="fb-input py-0.5 px-2 text-xs w-16 bg-white"
+                  />
+                </label>
+                {Number(form.amountReceived || 0) > 0 && (
+                  <span>
+                    Excl. GST:{' '}
+                    <strong>
+                      {formatINR(Number(form.amountReceived) / (1 + Number(form.gstPercent || 0) / 100))}
+                    </strong>{' '}
+                    · GST:{' '}
+                    <strong>
+                      {formatINR(
+                        Number(form.amountReceived) -
+                          Number(form.amountReceived) / (1 + Number(form.gstPercent || 0) / 100)
+                      )}
+                    </strong>
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div className="text-[11px] text-amber-800 font-medium">
+                Payment will be recorded <strong>Without GST (0%)</strong>.
+              </div>
+            )}
           </div>
           <div>
             <label className="fb-label">Payment Mode</label>

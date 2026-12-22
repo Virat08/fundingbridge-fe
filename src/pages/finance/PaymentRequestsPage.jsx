@@ -454,6 +454,29 @@ export default function PaymentRequestsPage() {
             />
           </div>
           <div><label className="fb-label">Description *</label><input required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} className="fb-input" placeholder="e.g. CGTMSE Advisory Fee - Term 1" /></div>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs">
+            <span className="font-semibold text-navy-900">Client Payment GST Option:</span>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, gstPercent: prev.gstPercent > 0 ? prev.gstPercent : 18 }))}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  Number(form.gstPercent) > 0 ? 'bg-navy-800 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                With GST ({Number(form.gstPercent) > 0 ? form.gstPercent : 18}%)
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm((prev) => ({ ...prev, gstPercent: 0 }))}
+                className={`rounded-md px-2.5 py-1 transition ${
+                  Number(form.gstPercent) === 0 ? 'bg-amber-600 text-white shadow-2xs' : 'text-slate-600 hover:text-navy-900'
+                }`}
+              >
+                Without GST (0%)
+              </button>
+            </div>
+          </div>
           <div className="grid grid-cols-3 gap-2">
             <div><label className="fb-label">Base Amount *</label><input type="number" required value={form.baseAmount} onChange={(e) => setForm({ ...form, baseAmount: e.target.value })} className="fb-input" /></div>
             <div><label className="fb-label">Discount (INR)</label><input type="number" value={form.discountAmount} onChange={(e) => setForm({ ...form, discountAmount: e.target.value })} className="fb-input" /></div>
