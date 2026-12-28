@@ -5,8 +5,8 @@ import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
 import StatusBadge from '../../components/common/StatusBadge';
-import Modal from '../../components/common/Modal';
 import AddClientModal from '../../components/modules/AddClientModal';
+import EditClientModal from '../../components/modules/EditClientModal';
 import { formatISTDate } from '../../utils/formatters';
 
 export default function ClientsPage() {
@@ -25,9 +25,6 @@ export default function ClientsPage() {
 
   const [addOpen, setAddOpen] = useState(false);
   const [editTarget, setEditTarget] = useState(null);
-  const [employees, setEmployees] = useState([]);
-  const [form, setForm] = useState({ clientName: '', contactPerson: '', mobile: '', email: '', aadhaarNumber: '', pan: '', gstin: '', closedBy: '' });
-  const [error, setError] = useState('');
 
   const load = useCallback(
     async (page = 1) => {
@@ -48,42 +45,6 @@ export default function ClientsPage() {
   useEffect(() => {
     load(1);
   }, [load]);
-
-  useEffect(() => {
-    api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
-  }, []);
-
-  const handleCreate = async (e) => {
-    e.preventDefault();
-    setError('');
-    try {
-      const res = await api.post('/clients', form);
-      setAddOpen(false);
-      navigate(`/clients/${res.data.data._id}`);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to create client');
-    }
-  };
-
-  const handleEdit = async (e) => {
-    e.preventDefault();
-    setError('');
-    try {
-      await api.patch(`/clients/${editTarget._id}`, {
-        clientName: form.clientName,
-        contactPerson: form.contactPerson,
-        email: form.email,
-        aadhaarNumber: form.aadhaarNumber,
-        pan: form.pan,
-        gstin: form.gstin,
-        ...(form.closedBy ? { closedBy: form.closedBy } : {}),
-      });
-      setEditTarget(null);
-      load(pagination.page);
-    } catch (err) {
-      setError(err.response?.data?.message || 'Failed to update client');
-    }
-  };
 
   const columns = [
     {
@@ -136,19 +97,7 @@ export default function ClientsPage() {
           </button>
           <button
             type="button"
-            onClick={() => {
-              setEditTarget(r);
-              setForm({
-                clientName: r.clientName,
-                contactPerson: r.contactPerson,
-                mobile: r.mobile,
-                email: r.email || '',
-                aadhaarNumber: r.aadhaarNumber || r.businessDetails?.aadhaar || '',
-                pan: r.businessDetails?.pan || '',
-                gstin: r.gstin || '',
-                closedBy: r.closedBy?._id || r.closedBy || '',
-              });
-            }}
+            onClick={() => setEditTarget(r)}
             className="rounded p-1.5 text-gold-700 hover:bg-gold-50"
             title="Edit Client"
           >
@@ -175,10 +124,7 @@ export default function ClientsPage() {
         {hasPermission('clients:create') && (
           <button
             type="button"
-            onClick={() => {
-              setForm({ clientName: '', contactPerson: '', mobile: '', email: '', gstin: '' });
-              setAddOpen(true);
-            }}
+            onClick={() => setAddOpen(true)}
             className="fb-btn-primary"
           >
             <Plus className="h-4 w-4" /> Add Client
@@ -245,30 +191,12 @@ export default function ClientsPage() {
         }}
       />
 
-      <Modal open={Boolean(editTarget)} onClose={() => setEditTarget(null)} title={`Edit Client — ${editTarget?.clientName}`}>
-        <form onSubmit={handleEdit} className="space-y-3">
-          {error && <div className="rounded bg-rose-50 p-2.5 text-xs text-rose-700">{error}</div>}
-          <div><label className="fb-label">Client Name *</label><input required value={form.clientName} onChange={(e) => setForm({ ...form, clientName: e.target.value })} className="fb-input" /></div>
-          <div><label className="fb-label">Contact Person *</label><input required value={form.contactPerson} onChange={(e) => setForm({ ...form, contactPerson: e.target.value })} className="fb-input" /></div>
-          <div><label className="fb-label">Email</label><input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className="fb-input" /></div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            <div><label className="fb-label">Aadhaar Card</label><input value={form.aadhaarNumber} onChange={(e) => setForm({ ...form, aadhaarNumber: e.target.value.replace(/[^\d\s-]/g, '').slice(0, 14) })} className="fb-input font-mono" placeholder="12-digit Aadhaar" /></div>
-            <div><label className="fb-label">PAN Card</label><input value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value.toUpperCase() })} className="fb-input font-mono uppercase" placeholder="ABCDE1234F" /></div>
-            <div><label className="fb-label">GSTIN</label><input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })} className="fb-input font-mono uppercase" /></div>
-          </div>
-          <div>
-            <label className="fb-label">Deal Closed By (Employee)</label>
-            <select value={form.closedBy} onChange={(e) => setForm({ ...form, closedBy: e.target.value })} className="fb-input">
-              <option value="">Same as Client Owner</option>
-              {employees.map((emp) => <option key={emp._id} value={emp._id}>{emp.fullName} ({emp.employeeId})</option>)}
-            </select>
-          </div>
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={() => setEditTarget(null)} className="fb-btn-secondary">Cancel</button>
-            <button type="submit" className="fb-btn-primary">Update Client</button>
-          </div>
-        </form>
-      </Modal>
+      <EditClientModal
+        open={Boolean(editTarget)}
+        client={editTarget}
+        onClose={() => setEditTarget(null)}
+        onUpdated={() => load(pagination.page)}
+      />
     </div>
   );
 }

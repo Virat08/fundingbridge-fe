@@ -1,9 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, Download, Send, FileUp } from 'lucide-react';
+import { ArrowLeft, Plus, Download, Send, FileUp, Edit3 } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
+import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
+import EditClientModal from '../../components/modules/EditClientModal';
 import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
 import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
 import { formatINR, formatISTDate, DOCUMENT_CATEGORIES } from '../../utils/formatters';
@@ -11,11 +13,14 @@ import { formatINR, formatISTDate, DOCUMENT_CATEGORIES } from '../../utils/forma
 export default function ClientProfilePage() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { hasPermission } = useAuth();
+  const canEditClient = hasPermission('clients:update');
 
   const [tab, setTab] = useState('overview');
   const [profile, setProfile] = useState(null);
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [editOpen, setEditOpen] = useState(false);
 
   const [appOpen, setAppOpen] = useState(false);
   const [appForm, setAppForm] = useState({ serviceId: '', schemeName: '', schemes: [], applicationTitle: '', fundingRequired: '' });
@@ -92,10 +97,24 @@ export default function ClientProfilePage() {
             </p>
           </div>
         </div>
-        <button type="button" onClick={() => setAppOpen(true)} className="fb-btn-primary">
-          <Plus className="h-4 w-4" /> New Application
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canEditClient && (
+            <button type="button" onClick={() => setEditOpen(true)} className="fb-btn-secondary">
+              <Edit3 className="h-4 w-4" /> Edit Client
+            </button>
+          )}
+          <button type="button" onClick={() => setAppOpen(true)} className="fb-btn-primary">
+            <Plus className="h-4 w-4" /> New Application
+          </button>
+        </div>
       </div>
+
+      <EditClientModal
+        open={editOpen}
+        client={client}
+        onClose={() => setEditOpen(false)}
+        onUpdated={() => load()}
+      />
 
       {/* Financial Summary Strip */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
