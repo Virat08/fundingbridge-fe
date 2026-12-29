@@ -1,13 +1,16 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, CheckCircle2, XCircle, Search } from 'lucide-react';
+import { Plus, CheckCircle2, XCircle, Search, Trash2 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { formatINR, formatISTDate } from '../../utils/formatters';
 
 export default function PaymentsPage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [payments, setPayments] = useState([]);
   const [summary, setSummary] = useState({});
   const [invoices, setInvoices] = useState([]);
@@ -67,6 +70,13 @@ export default function PaymentsPage() {
     load();
   };
 
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/payments/${deleteTarget._id}`);
+    setDeleteTarget(null);
+    load();
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -110,7 +120,7 @@ export default function PaymentsPage() {
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-600">Mode / Ref</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-600">Date</th>
               <th className="px-4 py-3 text-left text-xs font-semibold uppercase text-slate-600">Verification</th>
-              {canVerify && <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-slate-600">Action</th>}
+              {(canVerify || isSuperAdmin) && <th className="px-4 py-3 text-right text-xs font-semibold uppercase text-slate-600">Action</th>}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -139,9 +149,9 @@ export default function PaymentsPage() {
                   </td>
                   <td className="px-4 py-3 text-xs">{formatISTDate(p.paymentDate)}</td>
                   <td className="px-4 py-3"><StatusBadge value={p.verificationStatus} /></td>
-                  {canVerify && (
+                  {(canVerify || isSuperAdmin) && (
                     <td className="px-4 py-3 text-right space-x-2 whitespace-nowrap">
-                      {p.verificationStatus === 'pending_verification' && (
+                      {canVerify && p.verificationStatus === 'pending_verification' && (
                         <>
                           <button type="button" onClick={() => handleVerify(p._id, 'verify')} className="text-xs font-semibold text-emerald-700 hover:underline inline-flex items-center gap-1">
                             <CheckCircle2 className="h-3.5 w-3.5" /> Confirm
@@ -150,6 +160,11 @@ export default function PaymentsPage() {
                             <XCircle className="h-3.5 w-3.5" /> Reject
                           </button>
                         </>
+                      )}
+                      {isSuperAdmin && (
+                        <button type="button" onClick={() => setDeleteTarget(p)} className="rounded p-1 text-rose-700 hover:bg-rose-50 inline-flex items-center" title="Delete Payment (Super Admin)">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
                       )}
                     </td>
                   )}
@@ -261,6 +276,14 @@ export default function PaymentsPage() {
           </div>
         </form>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Payment Record"
+        message={`Permanently delete ${deleteTarget?.paymentId} (${formatINR(deleteTarget?.amountReceived)})? Invoice and client balances will recalculate automatically.`}
+        confirmLabel="Delete Payment"
+      />
     </div>
   );
 }

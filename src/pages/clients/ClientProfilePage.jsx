@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Plus, Download, Send, FileUp, Edit3 } from 'lucide-react';
+import { ArrowLeft, Plus, Download, Send, FileUp, Edit3, Trash2 } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import StatusBadge from '../../components/common/StatusBadge';
 import Modal from '../../components/common/Modal';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import EditClientModal from '../../components/modules/EditClientModal';
 import SearchableServiceSelect from '../../components/common/SearchableServiceSelect';
 import MultiSchemeSelect from '../../components/common/MultiSchemeSelect';
@@ -13,8 +14,10 @@ import { formatINR, formatISTDate, DOCUMENT_CATEGORIES } from '../../utils/forma
 export default function ClientProfilePage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const canEditClient = hasPermission('clients:update');
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   const [tab, setTab] = useState('overview');
   const [profile, setProfile] = useState(null);
@@ -106,8 +109,30 @@ export default function ClientProfilePage() {
           <button type="button" onClick={() => setAppOpen(true)} className="fb-btn-primary">
             <Plus className="h-4 w-4" /> New Application
           </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 transition"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Delete Client
+            </button>
+          )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onClose={() => setDeleteOpen(false)}
+        onConfirm={async () => {
+          await api.delete(`/clients/${id}`);
+          setDeleteOpen(false);
+          navigate('/clients');
+        }}
+        title="Delete Client Record"
+        message={`Permanently delete ${client.clientId} (${client.clientName}) and all linked applications, invoices, payments, and requests?`}
+        confirmLabel="Delete Client"
+      />
 
       <EditClientModal
         open={editOpen}

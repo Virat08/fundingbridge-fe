@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, ExternalLink, Copy, Share2, Check, CheckCircle2, Ban, UserPlus, MessageSquare, Mail, Lock } from 'lucide-react';
+import { Plus, ExternalLink, Copy, Share2, Check, CheckCircle2, Ban, UserPlus, MessageSquare, Mail, Lock, Trash2 } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
@@ -53,6 +53,7 @@ const EMPTY_NEW_CLIENT = {
 export default function PaymentRequestsPage() {
   const { user, hasPermission } = useAuth();
   const canReconcile = hasPermission('payment_requests:reconcile');
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [officialPaymentLink, setOfficialPaymentLink] = useState(DEFAULT_RAZORPAY_LINK);
   const [razorpayApiConfigured, setRazorpayApiConfigured] = useState(false);
 
@@ -88,6 +89,7 @@ export default function PaymentRequestsPage() {
 
   const [reconcileTarget, setReconcileTarget] = useState(null);
   const [cancelTarget, setCancelTarget] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [gatewayPreview, setGatewayPreview] = useState(null);
 
   const load = useCallback(async () => {
@@ -227,6 +229,13 @@ export default function PaymentRequestsPage() {
     load();
   };
 
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/payment-requests/${deleteTarget._id}`);
+    setDeleteTarget(null);
+    load();
+  };
+
   const taxable = Math.max(0, Number(form.baseAmount || 0) - Number(form.discountAmount || 0));
   const gstAmt = Math.round(taxable * Number(form.gstPercent || 0)) / 100;
   const totalPreview = taxable + gstAmt;
@@ -277,6 +286,11 @@ export default function PaymentRequestsPage() {
           {r.status !== 'Paid' && r.status !== 'Cancelled' && (
             <button type="button" onClick={() => setCancelTarget(r)} className="rounded p-1.5 text-rose-600 hover:bg-rose-50" title="Cancel Request">
               <Ban className="h-4 w-4" />
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button type="button" onClick={() => setDeleteTarget(r)} className="rounded p-1.5 text-rose-700 hover:bg-rose-50" title="Delete Payment Request (Super Admin)">
+              <Trash2 className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -601,6 +615,15 @@ export default function PaymentRequestsPage() {
         title="Cancel Payment Request"
         message={`Cancel payment request ${cancelTarget?.requestId}? The payment link will be invalidated.`}
         confirmLabel="Cancel Request"
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Payment Request"
+        message={`Permanently delete ${deleteTarget?.requestId} (${deleteTarget?.clientName})? This action cannot be undone.`}
+        confirmLabel="Delete Record"
       />
     </div>
   );

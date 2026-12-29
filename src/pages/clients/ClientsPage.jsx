@@ -1,17 +1,20 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Plus, Edit3, Eye } from 'lucide-react';
+import { Plus, Edit3, Eye, Trash2 } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
 import StatusBadge from '../../components/common/StatusBadge';
+import ConfirmDialog from '../../components/common/ConfirmDialog';
 import AddClientModal from '../../components/modules/AddClientModal';
 import EditClientModal from '../../components/modules/EditClientModal';
 import { formatISTDate } from '../../utils/formatters';
 
 export default function ClientsPage() {
   const navigate = useNavigate();
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const [clients, setClients] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, limit: 25, total: 0, pages: 1 });
@@ -103,6 +106,16 @@ export default function ClientsPage() {
           >
             <Edit3 className="h-4 w-4" />
           </button>
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(r)}
+              className="rounded p-1.5 text-rose-700 hover:bg-rose-50"
+              title="Delete Client (Super Admin)"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
         </div>
       ),
     },
@@ -196,6 +209,20 @@ export default function ClientsPage() {
         client={editTarget}
         onClose={() => setEditTarget(null)}
         onUpdated={() => load(pagination.page)}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await api.delete(`/clients/${deleteTarget._id}`);
+          setDeleteTarget(null);
+          load(pagination.page);
+        }}
+        title="Delete Client Record"
+        message={`Permanently delete ${deleteTarget?.clientId} (${deleteTarget?.clientName}) and its linked applications, invoices, payments, and requests?`}
+        confirmLabel="Delete Client"
       />
     </div>
   );

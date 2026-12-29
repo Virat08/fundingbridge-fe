@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, CheckCircle2, XCircle, AlertCircle, Download, FileText } from 'lucide-react';
+import { Plus, CheckCircle2, XCircle, AlertCircle, Download, FileText, Trash2 } from 'lucide-react';
 import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
@@ -10,10 +10,11 @@ import ConfirmDialog from '../../components/common/ConfirmDialog';
 import { formatINR, formatISTDate } from '../../utils/formatters';
 
 export default function VerificationQueuePage() {
-  const { hasPermission } = useAuth();
+  const { user, hasPermission } = useAuth();
   const [searchParams] = useSearchParams();
   const preselectedAppId = searchParams.get('applicationId') || '';
   const canApprove = hasPermission('verification:approve');
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
   const [items, setItems] = useState([]);
   const [apps, setApps] = useState([]);
@@ -37,6 +38,7 @@ export default function VerificationQueuePage() {
 
   const [reviewConfirm, setReviewConfirm] = useState(null);
   const [adminRemarks, setAdminRemarks] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -89,6 +91,13 @@ export default function VerificationQueuePage() {
     });
     setReviewConfirm(null);
     setAdminRemarks('');
+    load();
+  };
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    await api.delete(`/verification-queue/${deleteTarget._id}`);
+    setDeleteTarget(null);
     load();
   };
 
@@ -183,6 +192,16 @@ export default function VerificationQueuePage() {
             <span className="text-xs text-slate-500">
               {r.adminRemarks || (['Pending Verification', 'Additional Proof Required'].includes(r.status) ? 'Awaiting Admin' : r.reviewedBy?.fullName || 'Reviewed')}
             </span>
+          )}
+          {isSuperAdmin && (
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(r)}
+              className="rounded p-1.5 text-rose-700 hover:bg-rose-50"
+              title="Delete Verification Record (Super Admin)"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
           )}
         </div>
       ),
@@ -356,6 +375,14 @@ export default function VerificationQueuePage() {
           </div>
         </div>
       </Modal>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={handleDelete}
+        title="Delete Verification Proof"
+        message={`Permanently delete ${deleteTarget?.proofCode} (${deleteTarget?.companyName})? Any payment credited from this proof will also be reversed.`}
+        confirmLabel="Delete Record"
+      />
     </div>
   );
 }

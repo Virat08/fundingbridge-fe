@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback, useMemo } from 'react';
-import { Plus, Download, Printer, Eye, FileCheck, Mail, CheckCircle2 } from 'lucide-react';
+import { Plus, Download, Printer, Eye, FileCheck, Mail, CheckCircle2, Trash2 } from 'lucide-react';
 import QRCode from 'qrcode';
 import api, { downloadBlob } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -15,6 +15,8 @@ import { formatINR, formatISTDate } from '../../utils/formatters';
 export default function InvoicesPage() {
   const { user, hasPermission } = useAuth();
   const canManage = hasPermission('invoices:manage');
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const [invoices, setInvoices] = useState([]);
   const [clients, setClients] = useState([]);
@@ -320,6 +322,11 @@ export default function InvoicesPage() {
           {canManage && r.invoiceType === 'Proforma Invoice' && !r.supersededByTaxInvoice && (
             <button type="button" onClick={() => setTaxConvertTarget(r)} className="rounded p-1.5 text-emerald-700 hover:bg-emerald-50" title="Generate Tax Invoice">
               <FileCheck className="h-4 w-4" />
+            </button>
+          )}
+          {isSuperAdmin && (
+            <button type="button" onClick={() => setDeleteTarget(r)} className="rounded p-1.5 text-rose-700 hover:bg-rose-50" title="Delete Invoice (Super Admin)">
+              <Trash2 className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -723,6 +730,20 @@ export default function InvoicesPage() {
         title="Generate Final Tax Invoice"
         message={`Issue an official Tax Invoice (FB/TI/...) linked to Proforma Invoice ${taxConvertTarget?.invoiceNumber}?`}
         confirmLabel="Generate Tax Invoice"
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          await api.delete(`/invoices/${deleteTarget._id}`);
+          setDeleteTarget(null);
+          load();
+        }}
+        title="Delete Invoice"
+        message={`Permanently delete ${deleteTarget?.invoiceNumber} (${deleteTarget?.clientName})? Linked payments will be removed and client financials recalculated.`}
+        confirmLabel="Delete Invoice"
       />
 
       <Modal open={open} onClose={() => setOpen(false)} title="Create Invoice" maxWidth="max-w-2xl">
