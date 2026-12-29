@@ -206,7 +206,7 @@ export default function SettingsPage() {
               />
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
-              <label className="fb-label">Official Razorpay Payment Link</label>
+              <label className="fb-label">Official Razorpay.me Handle (Fallback Link)</label>
               <input
                 type="url"
                 disabled={!isSuperAdmin}
@@ -220,6 +220,68 @@ export default function SettingsPage() {
                 className="fb-input font-mono text-xs"
                 placeholder="https://razorpay.me/@fundingbridgebusinesssolution"
               />
+            </div>
+            <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-xs font-bold text-navy-900 uppercase">Razorpay API Keys (Direct Fixed-Amount Payment Links)</div>
+                  <div className="text-[11px] text-slate-600">
+                    When connected, Payment Requests create official <code>rzp.io</code> links where the amount is locked directly on Razorpay Checkout. Otherwise, CRM uses the locked <code>/pay/:id</code> checkout portal + Fixed-Amount UPI QR.
+                  </div>
+                </div>
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${settings.paymentSettings?.razorpayApiConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+                  {settings.paymentSettings?.razorpayApiConfigured ? 'Razorpay API Connected' : 'Using Locked CRM Portal Fallback'}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="fb-label">Razorpay Key ID</label>
+                  <input
+                    disabled={!isSuperAdmin}
+                    value={settings.paymentSettings?.razorpayKeyId || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        paymentSettings: { ...settings.paymentSettings, razorpayKeyId: e.target.value },
+                      })
+                    }
+                    className="fb-input font-mono text-xs bg-white"
+                    placeholder="rzp_live_..."
+                  />
+                </div>
+                <div>
+                  <label className="fb-label">Razorpay Key Secret</label>
+                  <input
+                    type="password"
+                    disabled={!isSuperAdmin}
+                    value={settings.paymentSettings?.razorpayKeySecret || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        paymentSettings: { ...settings.paymentSettings, razorpayKeySecret: e.target.value },
+                      })
+                    }
+                    className="fb-input font-mono text-xs bg-white"
+                    placeholder={settings.paymentSettings?.hasRazorpaySecret ? '•••••••• (Saved — enter new to replace)' : 'Enter Key Secret'}
+                  />
+                </div>
+                <div>
+                  <label className="fb-label">Webhook Secret (Optional)</label>
+                  <input
+                    type="password"
+                    disabled={!isSuperAdmin}
+                    value={settings.paymentSettings?.razorpayWebhookSecret || ''}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        paymentSettings: { ...settings.paymentSettings, razorpayWebhookSecret: e.target.value },
+                      })
+                    }
+                    className="fb-input font-mono text-xs bg-white"
+                    placeholder={settings.paymentSettings?.hasRazorpayWebhookSecret ? '•••••••• (Saved)' : 'Webhook verification secret'}
+                  />
+                </div>
+              </div>
             </div>
             <div className="sm:col-span-2 lg:col-span-3">
               <label className="fb-label">Custom Client Payment Greeting Template (Optional)</label>

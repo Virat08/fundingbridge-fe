@@ -36,6 +36,7 @@ const NotificationsPage = lazy(() => import('./pages/notifications/Notifications
 const ServicesPage = lazy(() => import('./pages/services/ServicesPage'));
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'));
 const AuditLogsPage = lazy(() => import('./pages/audit/AuditLogsPage'));
+const PublicPaymentPage = lazy(() => import('./pages/public/PublicPaymentPage'));
 
 export default function App() {
   return (
@@ -48,6 +49,7 @@ export default function App() {
             <Routes>
               <Route path="/login" element={<LoginPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/pay/:requestId" element={<PublicPaymentPage />} />
 
               <Route
                 path="/"

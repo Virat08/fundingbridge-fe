@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Plus, ExternalLink, Copy, Share2, Check, CheckCircle2, Ban, UserPlus, MessageSquare, Mail } from 'lucide-react';
+import { Plus, ExternalLink, Copy, Share2, Check, CheckCircle2, Ban, UserPlus, MessageSquare, Mail, Lock } from 'lucide-react';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
 import EnterpriseTableView from '../../components/common/EnterpriseTableView';
@@ -12,11 +12,11 @@ import { formatINR, formatISTDate } from '../../utils/formatters';
 
 const DEFAULT_RAZORPAY_LINK = 'https://razorpay.me/@fundingbridgebusinesssolution';
 
-function formatClientGreeting(pr, officialLink = DEFAULT_RAZORPAY_LINK, senderName = '') {
+function formatClientGreeting(pr, fallbackLink = DEFAULT_RAZORPAY_LINK, senderName = '') {
   if (!pr) return '';
   if (pr.greetingMessage) return pr.greetingMessage;
   const addressee = pr.client?.contactPerson || pr.clientName || 'Valued Client';
-  const link = pr.paymentLink || officialLink || DEFAULT_RAZORPAY_LINK;
+  const link = pr.paymentLink || fallbackLink || DEFAULT_RAZORPAY_LINK;
   return [
     `Dear ${addressee},`,
     '',
@@ -24,7 +24,7 @@ function formatClientGreeting(pr, officialLink = DEFAULT_RAZORPAY_LINK, senderNa
     '',
     'Thank you for choosing us as your trusted business funding and advisory partner.',
     '',
-    `To proceed with ${pr.description || 'your advisory engagement'} (Ref: ${pr.requestId}), kindly complete your payment of ${formatINR(pr.amount)} (incl. GST) securely via our official Razorpay payment link below:`,
+    `To proceed with ${pr.description || 'your advisory engagement'} (Ref: ${pr.requestId}), kindly complete your fixed payment of ${formatINR(pr.amount)} (incl. GST) securely via our official payment link below:`,
     '',
     `Pay Now: ${link}`,
     '',
@@ -54,6 +54,7 @@ export default function PaymentRequestsPage() {
   const { user, hasPermission } = useAuth();
   const canReconcile = hasPermission('payment_requests:reconcile');
   const [officialPaymentLink, setOfficialPaymentLink] = useState(DEFAULT_RAZORPAY_LINK);
+  const [razorpayApiConfigured, setRazorpayApiConfigured] = useState(false);
 
   const [requests, setRequests] = useState([]);
   const [clients, setClients] = useState([]);
@@ -109,8 +110,9 @@ export default function PaymentRequestsPage() {
     api.get('/services').then((r) => setServices(r.data.data || [])).catch(() => {});
     api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
     api.get('/settings/public-config').then((r) => {
-      const link = r.data.data?.settings?.paymentSettings?.razorpayPaymentLink;
-      if (link) setOfficialPaymentLink(link);
+      const ps = r.data.data?.settings?.paymentSettings;
+      if (ps?.razorpayPaymentLink) setOfficialPaymentLink(ps.razorpayPaymentLink);
+      setRazorpayApiConfigured(Boolean(ps?.razorpayApiConfigured));
     }).catch(() => {});
   }, []);
 
@@ -488,8 +490,13 @@ export default function PaymentRequestsPage() {
               <strong className="text-base text-navy-900">{formatINR(totalPreview)}</strong>
             </div>
             <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-navy-100">
-              <span>Official Gateway: <strong className="text-navy-900">Razorpay</strong></span>
-              <span className="font-mono text-[11px] text-teal-800">{officialPaymentLink}</span>
+              <span className="inline-flex items-center gap-1">
+                <Lock className="h-3 w-3 text-emerald-700" />
+                Amount is <strong className="text-navy-900">locked & non-editable</strong> for client
+              </span>
+              <span className="text-[11px] text-teal-800 font-semibold">
+                {razorpayApiConfigured ? 'Direct Razorpay Fixed-Amount Link (rzp.io)' : 'FundingBridge Locked Checkout + Fixed UPI QR'}
+              </span>
             </div>
           </div>
           <div className="flex justify-end gap-2 pt-2">
@@ -504,7 +511,9 @@ export default function PaymentRequestsPage() {
           <div className="space-y-4 text-sm">
             <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold uppercase tracking-wide text-teal-800">Official Razorpay Payment Link</span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-teal-800">
+                  <Lock className="h-3.5 w-3.5" /> Fixed-Amount Payment Link (Non-Editable)
+                </span>
                 <span className="font-bold text-navy-900 text-lg">{formatINR(gatewayPreview.amount)}</span>
               </div>
               <div className="text-xs text-slate-600">
