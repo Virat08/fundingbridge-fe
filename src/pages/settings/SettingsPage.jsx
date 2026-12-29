@@ -224,18 +224,35 @@ export default function SettingsPage() {
             <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-teal-200 bg-teal-50/40 p-3.5 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-xs font-bold text-navy-900 uppercase">Razorpay API Keys (Direct Fixed-Amount Payment Links)</div>
+                  <div className="text-xs font-bold text-navy-900 uppercase">Payment Gateway Mode & Razorpay Credentials</div>
                   <div className="text-[11px] text-slate-600">
-                    When connected, Payment Requests create official <code>rzp.io</code> links where the amount is locked directly on Razorpay Checkout. Otherwise, CRM uses the locked <code>/pay/:id</code> checkout portal + Fixed-Amount UPI QR.
+                    Use <strong>FundingBridge Locked Portal + @fundingbridgebusinesssolution</strong> so every link shows FundingBridge Business Solutions Private Limited with locked amount & UPI QR. Only enable <strong>Direct Razorpay API</strong> when using API Keys issued from the <strong>FundingBridge Business Solutions Private Limited</strong> Razorpay Dashboard (not another merchant/individual account).
                   </div>
                 </div>
-                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${settings.paymentSettings?.razorpayApiConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
-                  {settings.paymentSettings?.razorpayApiConfigured ? 'Razorpay API Connected' : 'Using Locked CRM Portal Fallback'}
+                <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${settings.paymentSettings?.razorpayApiConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-teal-100 text-teal-900'}`}>
+                  {settings.paymentSettings?.razorpayApiConfigured ? 'Direct Razorpay API Active' : 'FundingBridge Locked Portal Active'}
                 </span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div>
-                  <label className="fb-label">Razorpay Key ID</label>
+                  <label className="fb-label">Gateway Mode</label>
+                  <select
+                    disabled={!isSuperAdmin}
+                    value={settings.paymentSettings?.paymentGatewayMode || 'crm_locked_portal'}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        paymentSettings: { ...settings.paymentSettings, paymentGatewayMode: e.target.value },
+                      })
+                    }
+                    className="fb-input text-xs bg-white"
+                  >
+                    <option value="crm_locked_portal">FundingBridge Locked Portal + @fundingbridgebusinesssolution (Recommended)</option>
+                    <option value="razorpay_api">Direct Razorpay API Links (FundingBridge Keys Only)</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="fb-label">FundingBridge Razorpay Key ID</label>
                   <input
                     disabled={!isSuperAdmin}
                     value={settings.paymentSettings?.razorpayKeyId || ''}
@@ -246,11 +263,11 @@ export default function SettingsPage() {
                       })
                     }
                     className="fb-input font-mono text-xs bg-white"
-                    placeholder="rzp_live_..."
+                    placeholder="rzp_live_... (FundingBridge account)"
                   />
                 </div>
                 <div>
-                  <label className="fb-label">Razorpay Key Secret</label>
+                  <label className="fb-label">FundingBridge Razorpay Key Secret</label>
                   <input
                     type="password"
                     disabled={!isSuperAdmin}
