@@ -12,11 +12,27 @@ import { formatINR, formatISTDate } from '../../utils/formatters';
 
 const DEFAULT_RAZORPAY_LINK = 'https://razorpay.me/@fundingbridgebusinesssolution';
 
+function normalizePortalPaymentLink(link, fallback = DEFAULT_RAZORPAY_LINK) {
+  const raw = String(link || '').trim();
+  if (!raw) return fallback;
+  if (/your-frontend-domain\.com|example\.com|your-domain\.com/i.test(raw)) {
+    try {
+      const parsed = new URL(raw);
+      return `${window.location.origin}${parsed.pathname}${parsed.search}`;
+    } catch {
+      return fallback;
+    }
+  }
+  return raw;
+}
+
 function formatClientGreeting(pr, fallbackLink = DEFAULT_RAZORPAY_LINK, senderName = '') {
   if (!pr) return '';
-  if (pr.greetingMessage) return pr.greetingMessage;
+  const link = normalizePortalPaymentLink(pr.paymentLink, fallbackLink || DEFAULT_RAZORPAY_LINK);
+  if (pr.greetingMessage && !/your-frontend-domain\.com|example\.com|your-domain\.com/i.test(pr.greetingMessage)) {
+    return pr.greetingMessage;
+  }
   const addressee = pr.client?.contactPerson || pr.clientName || 'Valued Client';
-  const link = pr.paymentLink || fallbackLink || DEFAULT_RAZORPAY_LINK;
   return [
     `Dear ${addressee},`,
     '',
@@ -184,7 +200,7 @@ export default function PaymentRequestsPage() {
 
   const copyLink = (e, pr) => {
     e?.stopPropagation?.();
-    const link = pr?.paymentLink || officialPaymentLink;
+    const link = normalizePortalPaymentLink(pr?.paymentLink, officialPaymentLink);
     if (!link) return;
     navigator.clipboard?.writeText(link);
     setCopiedId(pr._id);
@@ -202,7 +218,7 @@ export default function PaymentRequestsPage() {
 
   const shareLink = (e, pr, overrideText) => {
     e?.stopPropagation?.();
-    const link = pr?.paymentLink || officialPaymentLink;
+    const link = normalizePortalPaymentLink(pr?.paymentLink, officialPaymentLink);
     const message = overrideText || formatClientGreeting(pr, link, user?.fullName);
     if (!message) return;
     const rawMobile = String(pr?.client?.mobile || '').replace(/\D/g, '').slice(-10);
@@ -267,7 +283,7 @@ export default function PaymentRequestsPage() {
               <button type="button" onClick={() => openGatewayPreview(r)} className="rounded p-1.5 text-navy-700 hover:bg-navy-50" title="View Payment Link & Client Greeting">
                 <MessageSquare className="h-4 w-4" />
               </button>
-              <a href={r.paymentLink} target="_blank" rel="noreferrer" className="rounded p-1.5 text-sky-700 hover:bg-sky-50" title="Open Razorpay Link">
+              <a href={normalizePortalPaymentLink(r.paymentLink, officialPaymentLink)} target="_blank" rel="noreferrer" className="rounded p-1.5 text-sky-700 hover:bg-sky-50" title="Open Payment Link">
                 <ExternalLink className="h-4 w-4" />
               </a>
               <button type="button" onClick={(e) => copyLink(e, r)} className="rounded p-1.5 text-slate-600 hover:bg-slate-100" title="Copy Razorpay Link">
@@ -535,12 +551,12 @@ export default function PaymentRequestsPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2 bg-white p-2.5 rounded-lg border border-slate-200">
                 <a
-                  href={gatewayPreview.paymentLink || officialPaymentLink}
+                  href={normalizePortalPaymentLink(gatewayPreview.paymentLink, officialPaymentLink)}
                   target="_blank"
                   rel="noreferrer"
                   className="text-xs font-mono font-semibold text-teal-800 hover:underline break-all flex-1"
                 >
-                  {gatewayPreview.paymentLink || officialPaymentLink}
+                  {normalizePortalPaymentLink(gatewayPreview.paymentLink, officialPaymentLink)}
                 </a>
                 <button
                   type="button"
