@@ -244,17 +244,27 @@ export default function PublicPaymentPage() {
                     {/* Razorpay Link + Bank Transfer Details */}
                     <div className="rounded-xl border border-slate-200 p-4 space-y-3 bg-slate-50/50 text-xs">
                       <div className="space-y-1.5">
-                        <div className="font-bold uppercase text-slate-700">Razorpay Portal / Card / NetBanking</div>
+                        <div className="font-bold uppercase text-slate-700">Official Razorpay.me Link (Card / NetBanking / UPI)</div>
                         <a
-                          href={info.razorpayMeFallbackUrl}
+                          href={info.razorpayMeFallbackUrl || 'https://razorpay.me/@fundingbridgebusinesssolution'}
                           target="_blank"
                           rel="noreferrer"
                           className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#0B6B82] hover:bg-[#09596d] text-white font-bold py-2.5 px-3 text-xs transition"
                         >
-                          <ExternalLink className="h-4 w-4" /> Pay {formatINR(info.amount)} on Razorpay
+                          <ExternalLink className="h-4 w-4" /> Pay {formatINR(info.amount)} via Razorpay.me
                         </a>
-                        <div className="text-[10px] text-amber-800 bg-amber-50 border border-amber-200 rounded p-2">
-                          Payable Amount: <strong>{formatINR(info.amount)}</strong> (enter exact amount if prompted by Razorpay.me).
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded p-2">
+                          <span>
+                            Enter exact amount <strong>{formatINR(info.amount)}</strong> on Razorpay.me
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyValue('amt', String(info.amount))}
+                            className="shrink-0 inline-flex items-center gap-1 rounded bg-white border border-amber-300 px-2 py-0.5 text-[10px] font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            {copiedField === 'amt' ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                            {copiedField === 'amt' ? 'Copied' : 'Copy Amount'}
+                          </button>
                         </div>
                       </div>
 

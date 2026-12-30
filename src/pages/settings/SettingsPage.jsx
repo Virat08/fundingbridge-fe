@@ -226,11 +226,15 @@ export default function SettingsPage() {
                 <div>
                   <div className="text-xs font-bold text-navy-900 uppercase">Payment Gateway Mode & Razorpay Credentials</div>
                   <div className="text-[11px] text-slate-600">
-                    Use <strong>FundingBridge Locked Portal + @fundingbridgebusinesssolution</strong> so every link shows FundingBridge Business Solutions Private Limited with locked amount & UPI QR. Only enable <strong>Direct Razorpay API</strong> when using API Keys issued from the <strong>FundingBridge Business Solutions Private Limited</strong> Razorpay Dashboard (not another merchant/individual account).
+                    Use <strong>Direct Official Razorpay Link (https://razorpay.me/@fundingbridgebusinesssolution)</strong> so clients always pay directly to FundingBridge Business Solutions Private Limited. Only enable <strong>Direct Razorpay API</strong> when using API Keys issued from FundingBridge Business Solutions Private Limited&apos;s Razorpay Dashboard.
                   </div>
                 </div>
                 <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${settings.paymentSettings?.razorpayApiConfigured ? 'bg-emerald-100 text-emerald-800' : 'bg-teal-100 text-teal-900'}`}>
-                  {settings.paymentSettings?.razorpayApiConfigured ? 'Direct Razorpay API Active' : 'FundingBridge Locked Portal Active'}
+                  {settings.paymentSettings?.razorpayApiConfigured
+                    ? 'Direct Razorpay API Active'
+                    : settings.paymentSettings?.paymentGatewayMode === 'crm_locked_portal'
+                      ? 'FundingBridge Portal + UPI QR Active'
+                      : 'Direct @fundingbridgebusinesssolution Active'}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -238,7 +242,7 @@ export default function SettingsPage() {
                   <label className="fb-label">Gateway Mode</label>
                   <select
                     disabled={!isSuperAdmin}
-                    value={settings.paymentSettings?.paymentGatewayMode || 'crm_locked_portal'}
+                    value={settings.paymentSettings?.paymentGatewayMode || 'direct_razorpay_me'}
                     onChange={(e) =>
                       setSettings({
                         ...settings,
@@ -247,7 +251,8 @@ export default function SettingsPage() {
                     }
                     className="fb-input text-xs bg-white"
                   >
-                    <option value="crm_locked_portal">FundingBridge Locked Portal + @fundingbridgebusinesssolution (Recommended)</option>
+                    <option value="direct_razorpay_me">Direct Razorpay.me (@fundingbridgebusinesssolution) — Default</option>
+                    <option value="crm_locked_portal">FundingBridge Portal + Fixed UPI QR + Razorpay.me</option>
                     <option value="razorpay_api">Direct Razorpay API Links (FundingBridge Keys Only)</option>
                   </select>
                 </div>

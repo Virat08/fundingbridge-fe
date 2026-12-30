@@ -15,13 +15,11 @@ const DEFAULT_RAZORPAY_LINK = 'https://razorpay.me/@fundingbridgebusinesssolutio
 function normalizePortalPaymentLink(link, fallback = DEFAULT_RAZORPAY_LINK) {
   const raw = String(link || '').trim();
   if (!raw) return fallback;
+  if (raw.includes('razorpay.me/@')) {
+    return raw.split('?')[0];
+  }
   if (/your-frontend-domain\.com|example\.com|your-domain\.com/i.test(raw)) {
-    try {
-      const parsed = new URL(raw);
-      return `${window.location.origin}${parsed.pathname}${parsed.search}`;
-    } catch {
-      return fallback;
-    }
+    return fallback;
   }
   return raw;
 }
@@ -71,6 +69,7 @@ export default function PaymentRequestsPage() {
   const canReconcile = hasPermission('payment_requests:reconcile');
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
   const [officialPaymentLink, setOfficialPaymentLink] = useState(DEFAULT_RAZORPAY_LINK);
+  const [gatewayMode, setGatewayMode] = useState('direct_razorpay_me');
   const [razorpayApiConfigured, setRazorpayApiConfigured] = useState(false);
 
   const [requests, setRequests] = useState([]);
@@ -129,7 +128,8 @@ export default function PaymentRequestsPage() {
     api.get('/employees/options').then((r) => setEmployees(r.data.data || [])).catch(() => {});
     api.get('/settings/public-config').then((r) => {
       const ps = r.data.data?.settings?.paymentSettings;
-      if (ps?.razorpayPaymentLink) setOfficialPaymentLink(ps.razorpayPaymentLink);
+      if (ps?.razorpayPaymentLink) setOfficialPaymentLink(ps.razorpayPaymentLink.split('?')[0]);
+      if (ps?.paymentGatewayMode) setGatewayMode(ps.paymentGatewayMode);
       setRazorpayApiConfigured(Boolean(ps?.razorpayApiConfigured));
     }).catch(() => {});
   }, []);
@@ -520,12 +520,13 @@ export default function PaymentRequestsPage() {
               <strong className="text-base text-navy-900">{formatINR(totalPreview)}</strong>
             </div>
             <div className="text-[11px] text-slate-600 flex flex-wrap items-center justify-between gap-1 pt-1 border-t border-navy-100">
-              <span className="inline-flex items-center gap-1">
-                <Lock className="h-3 w-3 text-emerald-700" />
-                Amount is <strong className="text-navy-900">locked & non-editable</strong> for client
-              </span>
+              <span>Includes client details, amount &amp; FundingBridge greeting</span>
               <span className="text-[11px] text-teal-800 font-semibold">
-                {razorpayApiConfigured ? 'Direct Razorpay Fixed-Amount Link (rzp.io)' : 'FundingBridge Locked Checkout + Fixed UPI QR'}
+                {razorpayApiConfigured
+                  ? 'Direct Razorpay Fixed-Amount Link (rzp.io)'
+                  : gatewayMode === 'crm_locked_portal'
+                    ? 'FundingBridge Portal + Fixed UPI QR'
+                    : officialPaymentLink}
               </span>
             </div>
           </div>
@@ -542,7 +543,7 @@ export default function PaymentRequestsPage() {
             <div className="rounded-xl border border-teal-200 bg-teal-50/40 p-4 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-teal-800">
-                  <Lock className="h-3.5 w-3.5" /> Fixed-Amount Payment Link (Non-Editable)
+                  <Lock className="h-3.5 w-3.5" /> Official FundingBridge Payment Link
                 </span>
                 <span className="font-bold text-navy-900 text-lg">{formatINR(gatewayPreview.amount)}</span>
               </div>
